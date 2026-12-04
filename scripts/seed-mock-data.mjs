@@ -582,14 +582,16 @@ async function main() {
    * Three shapes, matching how `AuditLogService.log_event` fills a document:
    *
    * - `device`   a request that also carried device info, so `metadata.device_info` repeats it
-   * - `request`  a request with no device info attached (payment endpoints, webhooks)
-   * - `server`   no request at all - ASR runs off a websocket, credits are applied in a task
+   * - `request`  a request with no device info attached (payment endpoints, webhooks), and the
+   *              ASR websocket, which passes its peer address and User-Agent explicitly
+   * - `server`   no request at all - credits are applied in a task
    *
    * The device is chosen once per event so a row's `ip_address` and its `metadata.device_info`
-   * can never disagree.
+   * can never disagree. `device` overrides that choice, so every socket of one interview can share
+   * the device it ran on.
    */
-  const pushAudit = (person, eventType, ms, status, metadata = null, mode = "device") => {
-    const device = mode === "server" ? null : pickDevice(person);
+  const pushAudit = (person, eventType, ms, status, metadata = null, mode = "device", device = null) => {
+    device ??= mode === "server" ? null : pickDevice(person);
     const meta =
       mode === "device"
         ? { ...(metadata ?? {}), device_info: { ip_address: device.ip, user_agent: device.agent } }
@@ -865,6 +867,7 @@ async function main() {
           if (stoppedAt > NOW) break;
 
           const clientSessionId = uuid7(at);
+          const device = pickDevice(person);
           const sockets = mock ? 1 : 2;
           for (let socket = 0; socket < sockets; socket++) {
             const charged = socket === 0 ? Math.ceil(spend / sockets) : Math.floor(spend / sockets);
@@ -873,8 +876,8 @@ async function main() {
               client_session_id: clientSessionId,
               kind: mock ? "mock" : "live",
             };
-            // ASR events come off a websocket, not a request, so they carry no user agent.
-            pushAudit(person, "asr_start", at + socket, "success", ids, "server");
+            // Every socket of one interview runs on the same device, and both of its rows carry it.
+            pushAudit(person, "asr_start", at + socket, "success", ids, "request", device);
             pushAudit(
               person,
               "asr_stop",
@@ -887,7 +890,8 @@ async function main() {
                     credits_amount: charged,
                   }
                 : ids,
-              "server",
+              "request",
+              device,
             );
           }
           balance -= spend;

@@ -198,6 +198,9 @@ export async function exportInterviewsCsv(input: unknown): Promise<ActionData<Cs
           "Sockets",
           "Client session ID",
           "User ID",
+          // Appended, not placed by topic: a sheet that reads this export by position keeps working.
+          "IP",
+          "User agent",
         ],
         page.items.map((interview) => [
           csvDate(interview.started_at),
@@ -210,6 +213,8 @@ export async function exportInterviewsCsv(input: unknown): Promise<ActionData<Cs
           interview.sockets,
           interview.client_session_id,
           interview.user_id,
+          interview.ip_address ?? "",
+          interview.user_agent ?? "",
         ]),
       ),
     );

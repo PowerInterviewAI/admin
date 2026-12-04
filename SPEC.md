@@ -74,7 +74,7 @@ The sheet also carries a **set-password** action, in its own dialog outside the 
 
 Admins only, like `/users`: it names accounts. There is no interview collection; one interview is the `asr_start`/`asr_stop` rows sharing a user and `client_session_id`, however many sockets it opened. Its kind and start come from its earliest start, the same rule the dashboard counts by. Its state is **running** (an open socket since backend's `booted_at`, on an account with an app online - the dashboard's rule), **ended** (every socket got its stop), or **dropped** (a socket left open by a backend restart or a lost stop write, which has no honest end time or duration).
 
-Tabs - all, running now, live, mock - over a summary strip carrying the matching interview count, how many are running, the live/mock split, and the average length of the ended ones. Below that: search by account, filter by kind, state, and start date range. Paginated table sortable by start or duration, showing the account, kind, state, start, end, and duration, with a link to that account's ASR audit log for admins.
+Tabs - all, running now, live, mock - over a summary strip carrying the matching interview count, how many are running, the live/mock split, and the average length of the ended ones. Below that: search by account, filter by kind, state, and start date range. Paginated table sortable by start or duration, showing the account, kind, state, start, end, duration, and the IP address and device (user agent) of its earliest start - the device column hidden by default, and both blank on interviews recorded before backend wrote them - with a link to that account's ASR audit log for admins.
 
 ### Payments (`/payments`)
 

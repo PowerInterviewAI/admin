@@ -59,7 +59,18 @@ async function interviewStages(
         // `$min` and `$max` skip nulls, so these read only the rows of the right type.
         first: {
           $min: {
-            $cond: [IS_START, { created_at: "$created_at", kind: "$metadata.kind" }, null],
+            // `created_at` must stay the first field: `$min` compares objects field by field,
+            // so it is what makes this the earliest start. The rest ride along from that row.
+            $cond: [
+              IS_START,
+              {
+                created_at: "$created_at",
+                kind: "$metadata.kind",
+                ip_address: "$ip_address",
+                user_agent: "$user_agent",
+              },
+              null,
+            ],
           },
         },
         stopped: { $max: { $cond: [IS_START, null, "$created_at"] } },
@@ -85,6 +96,8 @@ async function interviewStages(
         client_session_id: "$_id.session",
         kind: "$first.kind",
         started_at: "$first.created_at",
+        ip_address: { $ifNull: ["$first.ip_address", null] },
+        user_agent: { $ifNull: ["$first.user_agent", null] },
         sockets: 1,
         state: {
           $switch: {
@@ -142,6 +155,8 @@ interface InterviewDoc {
   started_at: number;
   ended_at: number | null;
   duration_ms: number | null;
+  ip_address: string | null;
+  user_agent: string | null;
   sockets: number;
 }
 
@@ -185,6 +200,8 @@ export async function listInterviews(
         started_at: doc.started_at,
         ended_at: doc.ended_at,
         duration_ms: doc.duration_ms,
+        ip_address: doc.ip_address ?? null,
+        user_agent: doc.user_agent ?? null,
         sockets: doc.sockets,
       };
     }),
