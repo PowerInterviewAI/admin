@@ -83,6 +83,20 @@ function buildColumns(canSeeAuditLog: boolean): ColumnDef<InterviewRow, unknown>
         row.original.duration_ms === null ? "-" : formatDuration(row.original.duration_ms),
     },
     {
+      accessorKey: "ip_address",
+      header: "IP",
+      cell: ({ row }) => row.original.ip_address ?? "-",
+    },
+    {
+      accessorKey: "user_agent",
+      header: "Device",
+      cell: ({ row }) => (
+        <span className="block max-w-md truncate text-xs text-muted-foreground">
+          {row.original.user_agent ?? "-"}
+        </span>
+      ),
+    },
+    {
       accessorKey: "sockets",
       header: "Sockets",
       cell: ({ row }) => row.original.sockets,
@@ -105,8 +119,11 @@ function buildColumns(canSeeAuditLog: boolean): ColumnDef<InterviewRow, unknown>
   return columns;
 }
 
-/** Rarely needed, available from the Columns menu. */
-const HIDDEN_BY_DEFAULT = ["sockets"];
+/**
+ * Rarely needed, available from the Columns menu. The user agent is long enough to push
+ * everything else off screen, and is only wanted when chasing one device.
+ */
+const HIDDEN_BY_DEFAULT = ["sockets", "user_agent"];
 
 export function InterviewsView({
   params,

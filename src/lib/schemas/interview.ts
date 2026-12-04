@@ -36,6 +36,12 @@ export const interviewRowSchema = z.object({
   started_at: z.number(),
   ended_at: z.number().nullable(),
   duration_ms: z.number().nullable(),
+  /**
+   * From the interview's earliest start: the socket's peer address and its User-Agent header.
+   * Null on interviews recorded before the backend wrote them.
+   */
+  ip_address: z.string().nullish().default(null),
+  user_agent: z.string().nullish().default(null),
   /** How many sockets it opened: two for a live interview, plus one per reconnect. */
   sockets: z.number().int(),
 });
