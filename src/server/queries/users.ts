@@ -135,7 +135,11 @@ async function getPresence(live: LiveState): Promise<Map<string, UserPresence>> 
   return new Map(
     [...live.lastSeen].map(([id, lastSeen]) => [
       id,
-      { last_seen_at: lastSeen, interview: interviews.get(id) ?? null },
+      {
+        last_seen_at: lastSeen,
+        interview: interviews.get(id) ?? null,
+        devices: live.devices.get(id) ?? [],
+      },
     ]),
   );
 }

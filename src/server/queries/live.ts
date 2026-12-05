@@ -30,7 +30,14 @@ export interface LiveState {
   userIds: ObjectId[];
   /** Latest `sessions.updated_at` per online account, keyed by hex id. */
   lastSeen: Map<string, number>;
+  /** Each online app per account, newest ping first. */
+  devices: Map<string, OnlineDevice[]>;
   runningSince: number;
+}
+
+export interface OnlineDevice {
+  user_agent: string;
+  last_seen_at: number;
 }
 
 export interface RunningInterview {
@@ -45,13 +52,21 @@ export async function getLiveState(): Promise<LiveState> {
 
   const [online, state] = await Promise.all([
     getCollection(COLLECTIONS.sessions)
-      .aggregate<{ _id: ObjectId; apps: number; last_seen: number }>([
+      .aggregate<{
+        _id: ObjectId;
+        apps: number;
+        last_seen: number;
+        devices: { user_agent: string | null; last_seen_at: number }[];
+      }>([
         { $match: { updated_at: { $gte: now - APP_ONLINE_WINDOW_MS } } },
         {
           $group: {
             _id: "$user_id",
             apps: { $sum: 1 },
             last_seen: { $max: "$updated_at" },
+            devices: {
+              $push: { user_agent: "$device_info.user_agent", last_seen_at: "$updated_at" },
+            },
           },
         },
       ])
@@ -68,6 +83,14 @@ export async function getLiveState(): Promise<LiveState> {
     apps: online.reduce((sum, row) => sum + row.apps, 0),
     userIds: online.map((row) => row._id),
     lastSeen: new Map(online.map((row) => [String(row._id), row.last_seen])),
+    devices: new Map(
+      online.map((row) => [
+        String(row._id),
+        row.devices
+          .map((d) => ({ user_agent: d.user_agent ?? "", last_seen_at: d.last_seen_at }))
+          .sort((a, b) => b.last_seen_at - a.last_seen_at),
+      ]),
+    ),
     runningSince: Math.max(state?.booted_at ?? 0, now - RUNNING_LOOKBACK_MS),
   };
 }

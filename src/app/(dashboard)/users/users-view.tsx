@@ -18,10 +18,17 @@ import { LiveDot } from "@/components/live-dot";
 import { LinkPending } from "@/components/navigation-progress";
 import { Badge } from "@/components/ui/badge";
 import { useListParams } from "@/hooks/use-list-params";
+import { parseDevice } from "@/lib/device";
 import { formatDate, formatNumber, formatUtc, planLabel, titleCase } from "@/lib/format";
 import { USERS_TABS, type ListTabCounts } from "@/lib/list-tabs";
 import type { Page } from "@/lib/schemas/common";
-import { USER_ROLES, USER_STATUSES, type UserRole, type UserRow } from "@/lib/schemas/user";
+import {
+  USER_ROLES,
+  USER_STATUSES,
+  type UserPresence,
+  type UserRole,
+  type UserRow,
+} from "@/lib/schemas/user";
 import {
   YES_NO_OPTIONS,
   type UsersSearchParams,
@@ -49,10 +56,13 @@ function PresenceCell({ user }: { user: UserRow }) {
 
   if (!presence.interview) {
     return (
-      <Badge variant="outline" className="gap-1.5">
-        <LiveDot />
-        Online
-      </Badge>
+      <div className="flex flex-col items-start gap-0.5">
+        <Badge variant="outline" className="gap-1.5">
+          <LiveDot />
+          Online
+        </Badge>
+        <DeviceLines devices={presence.devices} />
+      </div>
     );
   }
 
@@ -74,8 +84,22 @@ function PresenceCell({ user }: { user: UserRow }) {
       <span className="text-xs text-muted-foreground">
         since {formatDate(presence.interview.started_at)}
       </span>
+      <DeviceLines devices={presence.devices} />
     </div>
   );
+}
+
+/** One line per online app, so an account signed in on two machines shows both. */
+function DeviceLines({ devices }: { devices: UserPresence["devices"] }) {
+  return devices.map((device, index) => (
+    <span
+      key={index}
+      title={device.user_agent || undefined}
+      className="text-xs text-muted-foreground"
+    >
+      {parseDevice(device.user_agent).label}
+    </span>
+  ));
 }
 
 /** Active with its end date, lapsed with when it ended, or nothing for a free account. */
