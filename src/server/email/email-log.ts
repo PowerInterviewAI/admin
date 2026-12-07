@@ -82,8 +82,25 @@ async function insert(entry: EmailLogEntry, status: EmailLogStatus, now: number)
  * the rest of the preview. Backend does the same.
  */
 function withoutPartialTag(cut: string): string {
-  // Only something shaped like a tag start (`<` then a letter, `/` or `!`) with no `>` after it, and
-  // only near the end: a bare `<` in earlier text must not cost the body thousands of characters.
-  const tail = /<[A-Za-z/!][^<>]*$/.exec(cut.slice(-2000));
-  return tail ? cut.slice(0, cut.length - tail[0].length) : cut;
+  // Scans the last stretch for a tag start (`<` then a letter, `/` or `!`) still open at the end.
+  // Quote-aware, so a `>` inside an attribute value does not count as the tag's end. Only near the
+  // end: a bare `<` in earlier text must not cost the body thousands of characters.
+  let openAt = -1;
+  let quote = "";
+  for (let i = Math.max(0, cut.length - PARTIAL_TAG_WINDOW); i < cut.length; i++) {
+    const char = cut[i];
+    if (openAt < 0) {
+      const following = cut[i + 1] ?? "";
+      if (char === "<" && (following === "" || /[A-Za-z/!]/.test(following))) openAt = i;
+    } else if (quote) {
+      if (char === quote) quote = "";
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === ">") {
+      openAt = -1;
+    }
+  }
+  return openAt >= 0 ? cut.slice(0, openAt) : cut;
 }
+
+const PARTIAL_TAG_WINDOW = 2000;
