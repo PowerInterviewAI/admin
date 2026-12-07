@@ -69,7 +69,9 @@ export const emailLogRowSchema = z
     to_name: z.string().nullish().default(null),
     subject: z.string(),
     email_type: z.string().nullish().default(null),
-    content_length: z.number().int().nonnegative(),
+    // A fallback so one row without it (an older writer) cannot take the page down; 0 only hides
+    // the truncation note's figure.
+    content_length: z.number().int().nonnegative().catch(0),
     content_truncated: z.boolean().default(false),
     status: emailLogStatusSchema.or(z.literal("unknown")).catch("unknown"),
     error: z.string().nullish().default(null),

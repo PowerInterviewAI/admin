@@ -247,7 +247,7 @@ async function runCampaign({
       // already show on the campaign's delivery row. Not awaited: the run's 300s budget is for
       // sending, and `startCampaign` settles every collected write before the work ends.
       const logOutcome = () => {
-        const write = recordEmail({
+        const logWrite = recordEmail({
           config,
           toEmail: target.email,
           toName: target.name,
@@ -258,7 +258,7 @@ async function runCampaign({
           error: outcome.ok ? null : (outcome.error ?? new Error("The send failed")),
           campaignId,
         });
-        logWrites.push(write);
+        logWrites.push(logWrite);
       };
 
       if (outcome.ok) {

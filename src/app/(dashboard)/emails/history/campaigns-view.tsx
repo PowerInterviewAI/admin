@@ -132,7 +132,7 @@ export function CampaignsView({
   // The dialog opens from the row the table already has and fills in the delivery log when it
   // arrives, rather than making the admin wait on a round trip before anything appears.
   const [selected, setSelected] = useState<EmailCampaignRow | null>(linkedCampaign);
-  const [detail, setDetail] = useState<EmailCampaign | null>(linkedCampaign);
+  const [detail, setDetail] = useState<EmailCampaign | null>(null);
   const [isLoadingDetail, startLoadingDetail] = useTransition();
 
   // The click captures a snapshot, but the dialog renders the live row where there still is one,
@@ -146,28 +146,17 @@ export function CampaignsView({
     return live ?? selected;
   }, [rows, liveLinked, selected]);
 
-  // A linked campaign that arrives after mount (a refresh after a failed read) opens then. Keyed on
-  // the id, so a refresh that returns the same campaign does not reopen a dialog the admin closed.
-  const openedLinkId = useRef(linkedCampaign?._id ?? null);
-  useEffect(() => {
-    if (!linkedCampaign || openedLinkId.current === linkedCampaign._id) return;
-    openedLinkId.current = linkedCampaign._id;
-    setSelected(linkedCampaign);
-    setDetail(linkedCampaign);
-  }, [linkedCampaign]);
-
-  // A link that opened nothing; say why. A campaign that is gone drops the dead param, while one
-  // that could not be read keeps it, so a refresh tries again.
+  // A link that opened nothing; say why, and drop the param either way, so no later refresh can
+  // open a dialog the admin did not ask for. Following the link again retries a failed read.
   const linkMissed = params.campaign !== undefined && linkedCampaign === null;
   useEffect(() => {
     if (!linkMissed) return;
-    if (linkedCampaignFailed) {
-      toast.error("Could not load that campaign. Refresh to try again.", {
-        id: "linked-campaign-missing",
-      });
-      return;
-    }
-    toast.error("That campaign no longer exists", { id: "linked-campaign-missing" });
+    toast.error(
+      linkedCampaignFailed
+        ? "Could not load that campaign. Open the link again to retry."
+        : "That campaign no longer exists",
+      { id: "linked-campaign-missing" },
+    );
     setParams({ campaign: undefined, page: params.page }, { replace: true });
   }, [linkMissed, linkedCampaignFailed, params.page, setParams]);
 
@@ -183,6 +172,22 @@ export function CampaignsView({
       setDetail(result.data);
     });
   };
+
+  // A dialog opened by a link starts from the row alone; its delivery log loads the way a clicked
+  // row's does. Once, at mount: the link is read only on arrival.
+  const linkedAtMount = useRef(linkedCampaign);
+  useEffect(() => {
+    const linked = linkedAtMount.current;
+    if (!linked) return;
+    startLoadingDetail(async () => {
+      const result = await loadEmailCampaign(linked._id);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      setDetail(result.data);
+    });
+  }, []);
 
   const closeCampaign = () => {
     setSelected(null);

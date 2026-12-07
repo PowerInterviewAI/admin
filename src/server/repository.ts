@@ -110,12 +110,14 @@ export async function findOne<T>({
   collection,
   schema,
   filter,
+  projection,
 }: {
   collection: CollectionName;
   schema: z.ZodType<T>;
   filter: Filter<Document>;
+  projection?: Document;
 }): Promise<T | null> {
-  const doc = await getCollection(collection).findOne(filter);
+  const doc = await getCollection(collection).findOne(filter, projection ? { projection } : {});
   return doc ? parseDocument(schema, doc, collection) : null;
 }
 
