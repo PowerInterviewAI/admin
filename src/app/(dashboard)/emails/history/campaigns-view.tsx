@@ -151,8 +151,8 @@ export function CampaignsView({
     toast.error("Could not open that campaign; it may have been deleted", {
       id: "linked-campaign-missing",
     });
-    setParams({ campaign: undefined }, { replace: true });
-  }, [linkMissed, setParams]);
+    setParams({ campaign: undefined, page: params.page }, { replace: true });
+  }, [linkMissed, params.page, setParams]);
 
   const openCampaign = (row: EmailCampaignRow) => {
     setSelected(row);
@@ -171,7 +171,7 @@ export function CampaignsView({
     setSelected(null);
     setDetail(null);
     // Otherwise a refresh, or Back after leaving, opens it again.
-    if (params.campaign) setParams({ campaign: undefined }, { replace: true });
+    if (params.campaign) setParams({ campaign: undefined, page: params.page }, { replace: true });
   };
 
   // The counters come from the table's poll, but the per-recipient list does not: it lives in the
