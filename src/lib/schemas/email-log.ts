@@ -65,8 +65,8 @@ export const emailLogRowSchema = z
     content_truncated: z.boolean().default(false),
     status: emailLogStatusSchema,
     error: z.string().nullish().default(null),
-    // `.catch` because backend owns the enum: a new source should read as transactional mail, not
-    // take the whole page down. The status has no such fallback, since guessing "sent" would be a lie.
+    // `.catch` because backend owns the enum: a new source reads as Other rather than taking the
+    // whole page down. The status has no such fallback, since guessing "sent" would be a lie.
     source: emailLogSourceSchema.or(z.literal("other")).catch("other"),
     // Set only on the rows this app writes for a campaign recipient: which campaign sent it.
     campaign_id: objectIdSchema.nullish().default(null),

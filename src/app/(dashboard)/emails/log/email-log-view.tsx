@@ -13,7 +13,6 @@ import { EMAIL_LOG_TABS, type ListTabCounts } from "@/lib/list-tabs";
 import type { Page } from "@/lib/schemas/common";
 import {
   EMAIL_LOG_SOURCE_LABELS,
-  EMAIL_LOG_SOURCES,
   EMAIL_LOG_STATUS_LABELS,
   EMAIL_LOG_STATUSES,
   type EmailLog,
@@ -175,15 +174,6 @@ export function EmailLogView({
           value={params.q}
           onChange={(q) => setParams({ q }, { replace: true })}
           className="max-w-xs"
-        />
-        <FilterSelect
-          label="Filter by source"
-          allLabel="All sources"
-          value={params.source}
-          options={EMAIL_LOG_SOURCES}
-          onChange={(source) => setParams({ source })}
-          formatOption={(source) => EMAIL_LOG_SOURCE_LABELS[source]}
-          className="w-44"
         />
         <FilterSelect
           label="Filter by status"
