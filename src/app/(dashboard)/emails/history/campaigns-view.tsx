@@ -171,18 +171,25 @@ export function CampaignsView({
     setParams({ campaign: undefined, page: missed.page }, { replace: true });
   }, [setParams]);
 
+  // A failed load shows in the dialog with Try again, rather than leaving its skeleton up.
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const loadDetail = useCallback(
+    (id: string) => {
+      setDetailError(null);
+      startLoadingDetail(async () => {
+        const result = await loadEmailCampaign(id);
+        if (result.ok) applyDetail(result.data);
+        else if (openId.current === id) setDetailError(result.error);
+      });
+    },
+    [applyDetail],
+  );
+
   const openCampaign = (row: EmailCampaignRow) => {
     openId.current = row._id;
     setSelected(row);
     setDetail(null);
-    startLoadingDetail(async () => {
-      const result = await loadEmailCampaign(row._id);
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      applyDetail(result.data);
-    });
+    loadDetail(row._id);
   };
 
   // A dialog opened by a link starts from the row alone; its delivery log loads the way a clicked
@@ -190,21 +197,14 @@ export function CampaignsView({
   const linkedAtMount = useRef(linkedCampaign);
   useEffect(() => {
     const linked = linkedAtMount.current;
-    if (!linked) return;
-    startLoadingDetail(async () => {
-      const result = await loadEmailCampaign(linked._id);
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      applyDetail(result.data);
-    });
-  }, [applyDetail]);
+    if (linked) loadDetail(linked._id);
+  }, [loadDetail]);
 
   const closeCampaign = () => {
     openId.current = null;
     setSelected(null);
     setDetail(null);
+    setDetailError(null);
     // Otherwise a refresh, or Back after leaving, opens it again.
     if (params.campaign) setParams({ campaign: undefined, page: params.page }, { replace: true });
   };
@@ -301,6 +301,8 @@ export function CampaignsView({
         campaign={selectedRow}
         detail={detail}
         isLoading={isLoadingDetail}
+        loadError={detailError}
+        onRetryLoad={() => selectedRow && loadDetail(selectedRow._id)}
         appName={appName}
         year={year}
         onRetry={retryCampaign}
