@@ -13,7 +13,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatDate, formatNumber, titleCase } from "@/lib/format";
 import {
-  EMAIL_LOG_CONTENT_MAX_CHARS,
   EMAIL_LOG_SOURCE_LABELS,
   EMAIL_LOG_STATUS_LABELS,
   type EmailLog,
@@ -140,7 +139,7 @@ function EmailBody({ detail, isLoading }: { detail: EmailLog | null; isLoading: 
 
       {detail.content_truncated && (
         <p className="pt-3 text-xs text-muted-foreground">
-          Only the first {formatNumber(EMAIL_LOG_CONTENT_MAX_CHARS)} of{" "}
+          Only the first {formatNumber(Array.from(detail.content).length)} of{" "}
           {formatNumber(detail.content_length)} characters were kept, so the end of this email is
           missing.
         </p>

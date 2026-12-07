@@ -34,6 +34,7 @@ function flatten(raw: RawSearchParams): Record<string, string> {
 
 export const PAGE_SIZE = 20;
 export const AUDIT_LOG_PAGE_SIZE = 25;
+export const EMAIL_LOG_PAGE_SIZE = 25;
 export const PAGE_SIZE_OPTIONS = [20, 25, 50, 100, 200] as const;
 
 const pageSchema = z.coerce.number().int().min(1).catch(1);
@@ -166,7 +167,7 @@ export const emailLogSearchParamsSchema = z.object({
   to: dateSchema,
   sort_dir: sortDirSchema.catch("desc"),
   page: pageSchema,
-  per_page: perPageSchema(AUDIT_LOG_PAGE_SIZE),
+  per_page: perPageSchema(EMAIL_LOG_PAGE_SIZE),
 });
 
 export const auditLogsSearchParamsSchema = z.object({

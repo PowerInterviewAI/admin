@@ -11,7 +11,7 @@ import { type EmailConfig, describeSmtpError } from "@/server/email/transport";
 export interface EmailLogEntry {
   config: EmailConfig;
   toEmail: string;
-  toName: string;
+  toName: string | null;
   subject: string;
   html: string;
   emailType: string;

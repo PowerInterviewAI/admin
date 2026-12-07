@@ -37,7 +37,7 @@ export default async function EmailLogPage({ searchParams }: PageProps<"/emails/
     <div className="flex flex-col">
       <PageHeader
         title="Email log"
-        description="Every email sent to a user, from sign-up codes and payment notices to campaigns, and whether it was delivered."
+        description="Every email sent to a user, from sign-up codes and payment notices to campaigns, and whether the mail server accepted it."
         actions={
           <>
             <Button variant="outline" nativeButton={false} render={<Link href="/emails/history" />}>
@@ -61,7 +61,7 @@ export default async function EmailLogPage({ searchParams }: PageProps<"/emails/
             value: formatNumber(summary.total),
           },
           {
-            label: "Delivered",
+            label: "Sent",
             value: formatNumber(summary.sent),
             hint: shareOf(summary.sent, summary.total),
           },

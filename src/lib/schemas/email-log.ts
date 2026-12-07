@@ -20,7 +20,8 @@ export const emailLogStatusSchema = z.enum(EMAIL_LOG_STATUSES);
 export type EmailLogStatus = z.infer<typeof emailLogStatusSchema>;
 
 export const EMAIL_LOG_STATUS_LABELS: Record<EmailLogStatus, string> = {
-  sent: "Delivered",
+  // The mail server took it. A bounce that comes back later is not seen here, so not "Delivered".
+  sent: "Sent",
   failed: "Failed",
   unconfirmed: "Unconfirmed",
 };

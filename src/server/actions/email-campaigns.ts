@@ -104,7 +104,9 @@ export async function sendTestEmail(input: unknown): Promise<ActionResult> {
   await recordEmail({
     config,
     toEmail: to,
-    toName: name,
+    // `name` is a greeting made up from the address, not anybody's name; backend rows carry a
+    // real display name or none.
+    toName: null,
     subject,
     html,
     emailType: template,

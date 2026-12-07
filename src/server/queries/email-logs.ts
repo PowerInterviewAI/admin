@@ -14,7 +14,7 @@ import {
 import { escapeRegExp } from "@/lib/regex";
 import type { EmailLogSearchParams } from "@/lib/search-params";
 import { type Document, COLLECTIONS, getCollection, toObjectId } from "@/server/db";
-import { countDistinctSet, countListTabs, countWhere, summarize } from "@/server/queries/list-stats";
+import { countListTabs, countWhere, summarize } from "@/server/queries/list-stats";
 import { dayRangeMs } from "@/server/queries/time";
 import { findOne, findPage } from "@/server/repository";
 
@@ -25,13 +25,9 @@ function buildEmailLogFilter(params: EmailLogSearchParams): Filter<Document> {
   const and: Document[] = [];
 
   if (params.status) and.push({ status: params.status });
-  // The same rule as `emailLogRowSchema`'s `.catch("backend")`: anything that is not one of this
-  // app's own sources reads as transactional, so the tab has to count it as transactional too.
-  if (params.source === "backend") {
-    and.push({ source: { $nin: ["campaign", "test"] } });
-  } else if (params.source) {
-    and.push({ source: params.source });
-  }
+  // An exact match, so backend's (source, created_at, _id) index serves the tab. Every writer sets
+  // `source`; the schema's `.catch("backend")` only guards the display of a value added later.
+  if (params.source) and.push({ source: params.source });
   if (params.q) {
     const term = new RegExp(escapeRegExp(params.q), "i");
     and.push({ $or: [{ to_email: term }, { to_name: term }, { subject: term }] });
@@ -58,16 +54,35 @@ export async function listEmailLogs(params: EmailLogSearchParams): Promise<Page<
 }
 
 export async function getEmailLogSummary(params: EmailLogSearchParams): Promise<EmailLogSummary> {
-  return summarize<EmailLogSummary>({
+  const filter = buildEmailLogFilter(params);
+  const [counts, recipients] = await Promise.all([summarizeEmailLogs(filter), countRecipients(filter)]);
+  return { ...counts, recipients };
+}
+
+/**
+ * Distinct recipients, grouped one per address rather than gathered into one `$addToSet`: the
+ * collection keeps every email for a year, and a set of every address in it would outgrow the
+ * 16MB a single group document can hold.
+ */
+async function countRecipients(filter: Filter<Document>): Promise<number> {
+  const [row] = await getCollection(COLLECTIONS.emailLogs)
+    .aggregate<{ n: number }>([{ $match: filter }, { $group: { _id: "$to_email" } }, { $count: "n" }], {
+      allowDiskUse: true,
+    })
+    .toArray();
+  return row?.n ?? 0;
+}
+
+function summarizeEmailLogs(filter: Filter<Document>) {
+  return summarize<Omit<EmailLogSummary, "recipients">>({
     collection: COLLECTIONS.emailLogs,
-    filter: buildEmailLogFilter(params),
+    filter,
     group: {
       total: { $sum: 1 },
       sent: countWhere({ $eq: ["$status", "sent"] }),
       failed: countWhere({ $eq: ["$status", "failed"] }),
       unconfirmed: countWhere({ $eq: ["$status", "unconfirmed"] }),
       latest: { $max: "$created_at" },
-      addresses: { $addToSet: "$to_email" },
     },
     project: {
       total: 1,
@@ -75,9 +90,8 @@ export async function getEmailLogSummary(params: EmailLogSearchParams): Promise<
       failed: 1,
       unconfirmed: 1,
       latest: 1,
-      recipients: countDistinctSet("addresses"),
     },
-    empty: { total: 0, sent: 0, failed: 0, unconfirmed: 0, recipients: 0, latest: null },
+    empty: { total: 0, sent: 0, failed: 0, unconfirmed: 0, latest: null },
   });
 }
 
