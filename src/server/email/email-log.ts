@@ -11,6 +11,7 @@ import { type EmailConfig, describeSmtpError } from "@/server/email/transport";
 export interface EmailLogEntry {
   config: EmailConfig;
   toEmail: string;
+  /** The name in the message's To header, which is what backend stores too. */
   toName: string | null;
   subject: string;
   html: string;

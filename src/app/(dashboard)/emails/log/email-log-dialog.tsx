@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -78,6 +80,17 @@ export function EmailLogDialog({
               <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
                 The connection was interrupted after the message started going out, so the mail
                 server may have accepted it. Check with the user before sending it again.
+              </p>
+            )}
+
+            {log.status === "failed" && log.source === "campaign" && (
+              <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
+                This is how one campaign run ended for this recipient. A later Retry may have
+                reached them, which shows as a Sent row of its own and on the campaign in{" "}
+                <Link href="/emails/history" className="underline underline-offset-4">
+                  History
+                </Link>
+                . Check there before sending it again.
               </p>
             )}
 
