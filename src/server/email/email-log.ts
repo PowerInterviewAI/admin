@@ -19,6 +19,12 @@ export interface EmailLogEntry {
   /** `null` when SMTP accepted the message, otherwise the error the send failed with. */
   error: unknown;
   campaignId?: string;
+  /**
+   * Keeps the insert alive past the response on a serverless host. A test send passes `after`: once
+   * the action has answered, an insert still waiting on a slow database would otherwise be frozen
+   * with the function and never land. The campaign runner already runs inside `after`.
+   */
+  keepAlive?: (write: Promise<void>) => void;
 }
 
 /**
@@ -45,6 +51,7 @@ export async function recordEmail(entry: EmailLogEntry): Promise<void> {
   const now = currentTimestampMs();
 
   const write = insert(entry, status, now);
+  entry.keepAlive?.(write);
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([write, new Promise<void>((resolve) => (timer = setTimeout(resolve, RECORD_WAIT_MS)))]);
   clearTimeout(timer);

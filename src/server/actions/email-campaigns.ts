@@ -110,6 +110,7 @@ export async function sendTestEmail(input: unknown): Promise<ActionResult> {
     emailType: template,
     source: "test",
     error,
+    keepAlive: (write) => after(() => write),
   });
 
   return error === null ? ok : failed(describeSmtpError(error));

@@ -213,20 +213,6 @@ async function runCampaign({
           }),
         checkIn,
         attemptTimeoutMs,
-        // A pause, stop or newer run that cuts in between attempts leaves this recipient pending
-        // for the campaign, but the earlier attempt still went to the mail server.
-        (lastError) =>
-          recordEmail({
-            config,
-            toEmail: target.email,
-            toName: target.name,
-            subject: message.subject,
-            html,
-            emailType: message.template,
-            source: "campaign",
-            error: lastError,
-            campaignId,
-          }),
       );
 
       // The campaign document first: it is the authority on who a campaign reached, and a run cut
@@ -300,18 +286,15 @@ async function sendWithRetry(
   send: () => Promise<void>,
   heartbeat: () => Promise<unknown>,
   timeoutMs: number,
-  onAbandoned: (lastError: unknown) => Promise<void>,
 ): Promise<SendOutcome> {
-  let lastError: unknown = null;
   for (let attempt = 1; ; attempt += 1) {
     if (attempt > 1) {
       await sleep(RETRY_BACKOFF_MS[attempt - 2] ?? RETRY_BACKOFF_MS[RETRY_BACKOFF_MS.length - 1]);
     }
     // A failed heartbeat write is not worth failing the recipient over. Being superseded, or asked
     // to pause or stop, must end the run before it sends again.
-    await heartbeat().catch(async (heartbeatError: unknown) => {
+    await heartbeat().catch((heartbeatError: unknown) => {
       if (heartbeatError instanceof SupersededRun || heartbeatError instanceof ControlRequested) {
-        if (attempt > 1) await onAbandoned(lastError);
         throw heartbeatError;
       }
     });
@@ -319,7 +302,6 @@ async function sendWithRetry(
       await withTimeout(send(), timeoutMs);
       return { ok: true, attempts: attempt };
     } catch (error) {
-      lastError = error ?? new Error("The send failed");
       if (attempt >= SEND_MAX_ATTEMPTS || !isTransientSmtpError(error)) {
         return { ok: false, attempts: attempt, error };
       }
