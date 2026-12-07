@@ -173,3 +173,11 @@ export interface CampaignsSummary {
   failed: number;
   latest: number | null;
 }
+
+export interface EmailLogSummary {
+  total: number;
+  sent: number;
+  failed: number;
+  recipients: number;
+  latest: number | null;
+}

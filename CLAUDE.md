@@ -316,6 +316,14 @@ The Retry button (`emails/retry-campaign-button.tsx`) is shared by the composer'
 
 `email_campaigns` is the one collection in this app that backend neither owns nor reads. Test sends stay out of it: recording every draft iteration would bury the real sends in the history table.
 
+### The email log is one collection with two writers
+
+`/emails/log` lists `email_logs`: one row per email that left, delivered or not, with sender, recipient, subject, the rendered HTML, and the SMTP error on a failure. Backend writes its transactional mail there (`EmailService.send_email`, which otherwise swallows every failure into a log line), and this app writes its own sends through `recordEmail` in `src/server/email/email-log.ts`: one row per campaign recipient for the final outcome (not per attempt, since the retries already show on the campaign's delivery row), and one per test send. The row shape is backend's `app/models/email_log.py`, mirrored in `src/lib/schemas/email-log.ts` - **change both together**. `source` (`backend` / `campaign` / `test`) is what the tabs split on, and it `.catch`es to `backend` because backend owns the enum; `status` has no fallback, since guessing "sent" would be a lie.
+
+`recordEmail` never throws. It runs after the send has happened, and failing a recipient or a test send because the log write failed would report the opposite of what the mail server did. The campaign document stays the authority on who a campaign reached.
+
+The body is capped at `EMAIL_LOG_CONTENT_MAX_CHARS` (10k) on both sides, and backend replaces signup and reset codes with `[redacted]` before writing: a live code in a readable collection is a password reset for whoever reads it. The list query projects `content` out and the dialog fetches it with `loadEmailLog`, because fifty 10k bodies per page would be most of the response. The dialog renders it through `PreviewFrame`, sandboxed without scripts, so a cut-off tag or an author's `<script>` is contained in the frame. `pnpm check:email-campaigns` pins the campaign rows, retries included.
+
 `/emails` reads no search params, so it needs `await connection()` for the same reason the dashboard does. Without it Next prerenders it at build time - against a database that is not running, and baking in whatever `SMTP_*` values the build environment happened to have.
 
 **The preview is fed, and it is debounced exactly once.** The composer pushes a snapshot of the subject and body into `PreviewPane` imperatively rather than letting it subscribe, so a keystroke costs no React render; `PreviewPane` debounces that snapshot into state, and `PreviewFrame` assigns the rendered document to `iframe.srcdoc`. `PreviewFrame` deliberately has **no** debounce of its own - every `html` it sees is already the end of a typing burst, and a second timer only added latency.

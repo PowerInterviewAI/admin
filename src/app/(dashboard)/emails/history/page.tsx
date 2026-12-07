@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PenLine } from "lucide-react";
+import { Inbox, PenLine } from "lucide-react";
 
 import { ListSummary, shareOf } from "@/components/list-summary";
 import { LinkPending } from "@/components/navigation-progress";
@@ -44,11 +44,18 @@ export default async function EmailHistoryPage({ searchParams }: PageProps<"/ema
         title="Email history"
         description="Every campaign sent from this dashboard, with the delivery result for each recipient."
         actions={
-          <Button variant="outline" nativeButton={false} render={<Link href="/emails" />}>
-            <PenLine data-icon="inline-start" />
-            Compose
-            <LinkPending />
-          </Button>
+          <>
+            <Button variant="outline" nativeButton={false} render={<Link href="/emails/log" />}>
+              <Inbox data-icon="inline-start" />
+              Email log
+              <LinkPending />
+            </Button>
+            <Button variant="outline" nativeButton={false} render={<Link href="/emails" />}>
+              <PenLine data-icon="inline-start" />
+              Compose
+              <LinkPending />
+            </Button>
+          </>
         }
       />
 

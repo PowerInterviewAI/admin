@@ -1,6 +1,7 @@
 import type {
   AuditLogsSearchParams,
   EmailCampaignsSearchParams,
+  EmailLogSearchParams,
   InterviewsSearchParams,
   PaymentsSearchParams,
   SessionsSearchParams,
@@ -116,3 +117,12 @@ export const CAMPAIGNS_TABS: readonly ListTab<EmailCampaignsSearchParams>[] = [
   { value: "failed", label: "Failed", patch: { status: "failed" } },
 ];
 
+export const EMAIL_LOG_TABS: readonly ListTab<EmailLogSearchParams>[] = [
+  { value: "all", label: "All", patch: {} },
+  { value: "transactional", label: "Transactional", patch: { source: "backend" } },
+  { value: "campaigns", label: "Campaigns", patch: { source: "campaign" } },
+  { value: "tests", label: "Test sends", patch: { source: "test" } },
+  // Cuts across the sources, like the audit log's Failures tab: undelivered mail is what an admin
+  // most often opens this page to find.
+  { value: "failed", label: "Failed", patch: { status: "failed" } },
+];

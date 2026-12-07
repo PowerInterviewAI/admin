@@ -23,6 +23,7 @@ const ROUTES = [
   "/sessions",
   "/emails",
   "/emails/history",
+  "/emails/log",
   "/audit-logs",
   "/access",
   "/account",

@@ -7,6 +7,7 @@ import {
 } from "@/lib/schemas/audit-log";
 import { objectIdSchema, sortDirSchema } from "@/lib/schemas/common";
 import { emailCampaignStatusSchema } from "@/lib/schemas/email";
+import { emailLogSourceSchema, emailLogStatusSchema } from "@/lib/schemas/email-log";
 import { INTERVIEW_KINDS, INTERVIEW_STATES } from "@/lib/schemas/interview";
 import { paymentBucketSchema, paymentPlanSchema, paymentStatusSchema } from "@/lib/schemas/payment";
 import { userRoleSchema, userStatusSchema } from "@/lib/schemas/user";
@@ -156,6 +157,18 @@ export const emailCampaignsSearchParamsSchema = z.object({
   page: pageSchema,
 });
 
+export const emailLogSearchParamsSchema = z.object({
+  /** Matched against the recipient's address and name, and the subject. */
+  q: z.string().optional().catch(undefined),
+  status: emailLogStatusSchema.optional().catch(undefined),
+  source: emailLogSourceSchema.optional().catch(undefined),
+  from: dateSchema,
+  to: dateSchema,
+  sort_dir: sortDirSchema.catch("desc"),
+  page: pageSchema,
+  per_page: perPageSchema(AUDIT_LOG_PAGE_SIZE),
+});
+
 export const auditLogsSearchParamsSchema = z.object({
   q: z.string().optional().catch(undefined),
   // `auditEventTypeSchema` now includes the `unknown` sentinel (see its docstring), so
@@ -197,6 +210,7 @@ export type PaymentsSearchParams = z.infer<typeof paymentsSearchParamsSchema>;
 export type SessionsSearchParams = z.infer<typeof sessionsSearchParamsSchema>;
 export type InterviewsSearchParams = z.infer<typeof interviewsSearchParamsSchema>;
 export type AuditLogsSearchParams = z.infer<typeof auditLogsSearchParamsSchema>;
+export type EmailLogSearchParams = z.infer<typeof emailLogSearchParamsSchema>;
 export type DashboardSearchParams = z.infer<typeof dashboardSearchParamsSchema>;
 
 export function parseSearchParams<T>(schema: z.ZodType<T>, raw: RawSearchParams): T {

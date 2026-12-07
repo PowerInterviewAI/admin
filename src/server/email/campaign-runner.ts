@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { EmailCampaignControl, EmailMessage } from "@/lib/schemas/email";
 import { renderEmailHtml } from "@/lib/email/template";
 import { COLLECTIONS, type Document, currentTimestampMs, getCollection, toObjectId } from "@/server/db";
+import { recordEmail } from "@/server/email/email-log";
 import {
   type EmailConfig,
   describeSmtpError,
@@ -213,6 +214,20 @@ async function runCampaign({
         checkIn,
         attemptTimeoutMs,
       );
+
+      // One row per recipient for the final outcome, not per attempt: the log answers "did this
+      // person get it", and the retries already show on the campaign's own delivery row.
+      await recordEmail({
+        config,
+        toEmail: target.email,
+        toName: target.name,
+        subject: message.subject,
+        html,
+        emailType: message.template,
+        source: "campaign",
+        error: outcome.ok ? null : describeSmtpError(outcome.error),
+        campaignId,
+      });
 
       if (outcome.ok) {
         sent += 1;

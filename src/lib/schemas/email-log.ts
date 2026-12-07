@@ -1,0 +1,55 @@
+import { z } from "zod";
+
+import { objectIdSchema, timestampsSchema } from "@/lib/schemas/common";
+
+/**
+ * One send attempt from `email_logs`, mirroring backend's `app/models/email_log.py`. Backend writes
+ * its transactional mail there and this app writes its campaign and test sends (see
+ * `src/server/email/email-log.ts`), so the collection is the one place every email can be seen.
+ */
+export const EMAIL_LOG_STATUSES = ["sent", "failed"] as const;
+export const emailLogStatusSchema = z.enum(EMAIL_LOG_STATUSES);
+export type EmailLogStatus = z.infer<typeof emailLogStatusSchema>;
+
+export const EMAIL_LOG_SOURCES = ["backend", "campaign", "test"] as const;
+export const emailLogSourceSchema = z.enum(EMAIL_LOG_SOURCES);
+export type EmailLogSource = z.infer<typeof emailLogSourceSchema>;
+
+export const EMAIL_LOG_SOURCE_LABELS: Record<EmailLogSource, string> = {
+  backend: "Transactional",
+  campaign: "Campaign",
+  test: "Test send",
+};
+
+/**
+ * The stored body is cut at this many characters, on both writers. A rendered transactional email
+ * is about 5k, so in practice only a long campaign body is ever cut.
+ */
+export const EMAIL_LOG_CONTENT_MAX_CHARS = 10_000;
+
+/** A list row. `content` is projected out of list reads, since it is the bulk of every document. */
+export const emailLogRowSchema = z
+  .object({
+    _id: objectIdSchema,
+    from_email: z.string(),
+    from_name: z.string().nullish().default(null),
+    to_email: z.string(),
+    to_name: z.string().nullish().default(null),
+    subject: z.string(),
+    email_type: z.string().nullish().default(null),
+    content_length: z.number().int().nonnegative(),
+    content_truncated: z.boolean().default(false),
+    status: emailLogStatusSchema,
+    error: z.string().nullish().default(null),
+    // `.catch` because backend owns the enum: a new source should read as transactional mail, not
+    // take the whole page down. The status has no such fallback, since guessing "sent" would be a lie.
+    source: emailLogSourceSchema.catch("backend"),
+    // Set only on campaign rows, so the dialog can link back to the campaign.
+    campaign_id: objectIdSchema.nullish().default(null),
+  })
+  .extend(timestampsSchema.shape);
+
+export type EmailLogRow = z.infer<typeof emailLogRowSchema>;
+
+export const emailLogSchema = emailLogRowSchema.extend({ content: z.string() });
+export type EmailLog = z.infer<typeof emailLogSchema>;
