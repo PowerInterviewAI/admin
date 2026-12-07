@@ -26,7 +26,8 @@ function buildEmailLogFilter(params: EmailLogSearchParams): Filter<Document> {
 
   if (params.status) and.push({ status: params.status });
   // An exact match, so backend's (source, created_at, _id) index serves the tab. Every writer sets
-  // `source`; the schema's `.catch("backend")` only guards the display of a value added later.
+  // `source`, and a value this build does not know is shown as itself (`.catch("other")`), so it
+  // cannot look transactional and then be missing from that tab.
   if (params.source) and.push({ source: params.source });
   if (params.q) {
     const term = new RegExp(escapeRegExp(params.q), "i");
@@ -66,7 +67,7 @@ export async function getEmailLogSummary(params: EmailLogSearchParams): Promise<
  */
 async function countRecipients(filter: Filter<Document>): Promise<number> {
   const [row] = await getCollection(COLLECTIONS.emailLogs)
-    .aggregate<{ n: number }>([{ $match: filter }, { $group: { _id: "$to_email" } }, { $count: "n" }], {
+    .aggregate<{ n: number }>([{ $match: filter }, { $group: { _id: { $toLower: "$to_email" } } }, { $count: "n" }], {
       allowDiskUse: true,
     })
     .toArray();

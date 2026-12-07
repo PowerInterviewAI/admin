@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { LinkPending } from "@/components/navigation-progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -89,6 +90,7 @@ export function EmailLogDialog({
                 reached them, which shows as a Sent row of its own and on the campaign in{" "}
                 <Link href="/emails/history" className="underline underline-offset-4">
                   History
+                  <LinkPending />
                 </Link>
                 . Check there before sending it again.
               </p>

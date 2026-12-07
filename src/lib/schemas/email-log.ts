@@ -30,15 +30,24 @@ export const EMAIL_LOG_SOURCES = ["backend", "campaign", "test"] as const;
 export const emailLogSourceSchema = z.enum(EMAIL_LOG_SOURCES);
 export type EmailLogSource = z.infer<typeof emailLogSourceSchema>;
 
-export const EMAIL_LOG_SOURCE_LABELS: Record<EmailLogSource, string> = {
+/**
+ * What a row's `source` reads as. `other` is display-only: a value a newer writer added that this
+ * build does not know. It is not a filter, so it never appears in the source menu or the tabs.
+ */
+export type EmailLogRowSource = EmailLogSource | "other";
+
+export const EMAIL_LOG_SOURCE_LABELS: Record<EmailLogRowSource, string> = {
   backend: "Transactional",
   campaign: "Campaign",
   test: "Test send",
+  other: "Other",
 };
 
 /**
- * The stored body is cut at this many characters, on both writers. A rendered transactional email
- * is about 5k, so in practice only a long campaign body is ever cut.
+ * This app cuts its own rows' bodies at this many code points. Backend cuts its rows at its
+ * `EMAIL_LOG_CONTENT_MAX_CHARS`, which defaults to the same 10k but can be changed there, so the
+ * dialog reads each row's own `content_length` rather than this. A rendered transactional email is
+ * about 5k, so in practice only a long campaign body is ever cut.
  */
 export const EMAIL_LOG_CONTENT_MAX_CHARS = 10_000;
 
@@ -58,7 +67,7 @@ export const emailLogRowSchema = z
     error: z.string().nullish().default(null),
     // `.catch` because backend owns the enum: a new source should read as transactional mail, not
     // take the whole page down. The status has no such fallback, since guessing "sent" would be a lie.
-    source: emailLogSourceSchema.catch("backend"),
+    source: emailLogSourceSchema.or(z.literal("other")).catch("other"),
     // Set only on the rows this app writes for a campaign recipient: which campaign sent it.
     campaign_id: objectIdSchema.nullish().default(null),
   })
