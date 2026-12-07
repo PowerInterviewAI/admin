@@ -93,7 +93,7 @@ export function CampaignsView({
   appName: string;
   /** Read on the server so the preview's footer year is not a clock call during render. */
   year: number;
-  /** Opened with the page when a link named it (`?campaign=`), delivery log already loaded. */
+  /** Opened with the page when a link named it (`?campaign=`): the row only, its delivery log loads after mount. */
   linkedCampaign: EmailCampaignRow | null;
   /** The linked campaign could not be read (as opposed to not existing). */
   linkedCampaignFailed: boolean;
@@ -146,14 +146,22 @@ export function CampaignsView({
     return live ?? selected;
   }, [rows, liveLinked, selected]);
 
+  // The campaign whose dialog is open, so a delivery log that arrives late (a slow load, a poll)
+  // is dropped if the admin has moved on to another one or closed it.
+  const openId = useRef<string | null>(linkedCampaign?._id ?? null);
+  const applyDetail = useCallback((campaign: EmailCampaign) => {
+    if (openId.current === campaign._id) setDetail(campaign);
+  }, []);
+
   // A link that opened nothing; say why, and drop the param either way, so no later refresh can
-  // open a dialog the admin did not ask for. Following the link again retries a failed read.
-  const linkMissed = params.campaign !== undefined && linkedCampaign === null;
+  // open a dialog the admin did not ask for. Only while no dialog is open: a refresh whose linked
+  // read fails while its dialog is showing is not a missed link.
+  const linkMissed = params.campaign !== undefined && linkedCampaign === null && selected === null;
   useEffect(() => {
     if (!linkMissed) return;
     toast.error(
       linkedCampaignFailed
-        ? "Could not load that campaign. Open the link again to retry."
+        ? "Could not load that campaign"
         : "That campaign no longer exists",
       { id: "linked-campaign-missing" },
     );
@@ -161,6 +169,7 @@ export function CampaignsView({
   }, [linkMissed, linkedCampaignFailed, params.page, setParams]);
 
   const openCampaign = (row: EmailCampaignRow) => {
+    openId.current = row._id;
     setSelected(row);
     setDetail(null);
     startLoadingDetail(async () => {
@@ -169,7 +178,7 @@ export function CampaignsView({
         toast.error(result.error);
         return;
       }
-      setDetail(result.data);
+      applyDetail(result.data);
     });
   };
 
@@ -185,11 +194,12 @@ export function CampaignsView({
         toast.error(result.error);
         return;
       }
-      setDetail(result.data);
+      applyDetail(result.data);
     });
-  }, []);
+  }, [applyDetail]);
 
   const closeCampaign = () => {
+    openId.current = null;
     setSelected(null);
     setDetail(null);
     // Otherwise a refresh, or Back after leaving, opens it again.
@@ -203,8 +213,8 @@ export function CampaignsView({
   const reloadDetail = useCallback(async () => {
     if (!selectedRow) return;
     const result = await loadEmailCampaign(selectedRow._id);
-    if (result.ok) setDetail(result.data);
-  }, [selectedRow]);
+    if (result.ok) applyDetail(result.data);
+  }, [selectedRow, applyDetail]);
 
   // The action's own `refresh()` brings the row back as live, which is what restarts both the
   // table's poll and the delivery-log poll below.
@@ -219,7 +229,7 @@ export function CampaignsView({
     const count = result.data.total - result.data.sent_count;
     toast.success(`Retrying ${formatNumber(count)} ${count === 1 ? "recipient" : "recipients"}`);
     const reloaded = await loadEmailCampaign(id);
-    if (reloaded.ok) setDetail(reloaded.data);
+    if (reloaded.ok) applyDetail(reloaded.data);
     return true;
   };
 

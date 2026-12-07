@@ -162,9 +162,9 @@ function EmailBody({ detail, isLoading }: { detail: EmailLog | null; isLoading: 
 
       {detail.content_truncated && (
         <p className="pt-3 text-xs text-muted-foreground">
-          Only the first {formatNumber(Array.from(detail.content).length)} of{" "}
-          {formatNumber(detail.content_length)} characters were kept, so the end of this email is
-          missing.
+          Only the first {formatNumber(Array.from(detail.content).length)}
+          {detail.content_length > 0 && ` of ${formatNumber(detail.content_length)}`} characters were
+          kept, so the end of this email is missing.
         </p>
       )}
 
