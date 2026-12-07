@@ -153,10 +153,10 @@ export function CampaignsView({
     if (openId.current === campaign._id) setDetail(campaign);
   }, []);
 
-  // A link that opened nothing; say why, and drop the param either way, so no later refresh can
-  // open a dialog the admin did not ask for. Only while no dialog is open: a refresh whose linked
-  // read fails while its dialog is showing is not a missed link.
-  const linkMissed = params.campaign !== undefined && linkedCampaign === null && selected === null;
+  // A link that opened nothing; say why, and drop the param either way. Decided once, on arrival:
+  // a later refresh whose linked read fails (under an open dialog, or just as it closes) is not a
+  // missed link, and closing a dialog drops the param itself.
+  const [linkMissed] = useState(() => params.campaign !== undefined && linkedCampaign === null);
   useEffect(() => {
     if (!linkMissed) return;
     toast.error(
