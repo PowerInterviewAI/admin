@@ -88,7 +88,14 @@ export function EmailLogDialog({
               <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
                 This is how one campaign run ended for this recipient. A later Retry may have
                 reached them, which shows as a Sent row of its own and on the campaign in{" "}
-                <Link href="/emails/history" className="underline underline-offset-4">
+                <Link
+                  href={
+                    log.campaign_id
+                      ? `/emails/history?campaign=${log.campaign_id}`
+                      : "/emails/history"
+                  }
+                  className="underline underline-offset-4"
+                >
                   History
                   <LinkPending />
                 </Link>

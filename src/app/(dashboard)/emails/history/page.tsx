@@ -16,6 +16,7 @@ import { describeEmailSetup } from "@/server/email/transport";
 import {
   countCampaignsTabs,
   getCampaignsSummary,
+  getEmailCampaignRow,
   listEmailCampaigns,
 } from "@/server/queries/email-campaigns";
 
@@ -26,10 +27,11 @@ export const metadata: Metadata = { title: "Email history" };
 export default async function EmailHistoryPage({ searchParams }: PageProps<"/emails/history">) {
   const params = parseSearchParams(emailCampaignsSearchParamsSchema, await searchParams);
 
-  const [page, summary, tabCounts] = await Promise.all([
+  const [page, summary, tabCounts, linkedCampaign] = await Promise.all([
     listEmailCampaigns(params),
     getCampaignsSummary(params),
     countCampaignsTabs(params),
+    params.campaign ? getEmailCampaignRow(params.campaign) : null,
   ]);
 
   // The stored campaign body is the fragment the admin wrote, not the document that was sent, so
@@ -96,6 +98,7 @@ export default async function EmailHistoryPage({ searchParams }: PageProps<"/ema
         tabCounts={tabCounts}
         appName={appName}
         year={new Date().getFullYear()}
+        linkedCampaign={linkedCampaign}
       />
     </div>
   );

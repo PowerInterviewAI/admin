@@ -84,6 +84,7 @@ export function CampaignsView({
   tabCounts,
   appName,
   year,
+  linkedCampaign,
 }: {
   params: EmailCampaignsSearchParams;
   page: Page<EmailCampaignRow>;
@@ -91,6 +92,8 @@ export function CampaignsView({
   appName: string;
   /** Read on the server so the preview's footer year is not a clock call during render. */
   year: number;
+  /** Opened with the page when a link named it (`?campaign=`), delivery log already loaded. */
+  linkedCampaign: EmailCampaignRow | null;
 }) {
   const { setParams, resetFilters, activeFilterCount, isPending } = useListParams(
     emailCampaignsSearchParamsSchema,
@@ -103,8 +106,8 @@ export function CampaignsView({
 
   // The dialog opens from the row the table already has and fills in the delivery log when it
   // arrives, rather than making the admin wait on a round trip before anything appears.
-  const [selected, setSelected] = useState<EmailCampaignRow | null>(null);
-  const [detail, setDetail] = useState<EmailCampaign | null>(null);
+  const [selected, setSelected] = useState<EmailCampaignRow | null>(linkedCampaign);
+  const [detail, setDetail] = useState<EmailCampaign | null>(linkedCampaign);
   const [isLoadingDetail, startLoadingDetail] = useTransition();
 
   // The click captures a snapshot, but the dialog renders the live row where there still is one,
@@ -131,6 +134,8 @@ export function CampaignsView({
   const closeCampaign = () => {
     setSelected(null);
     setDetail(null);
+    // Otherwise a refresh, or Back after leaving, opens it again.
+    if (params.campaign) setParams({ campaign: undefined }, { replace: true });
   };
 
   // The counters come from the table's poll, but the per-recipient list does not: it lives in the

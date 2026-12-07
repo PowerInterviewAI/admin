@@ -153,6 +153,8 @@ export const interviewsSearchParamsSchema = z.object({
 
 export const emailCampaignsSearchParamsSchema = z.object({
   status: emailCampaignStatusSchema.optional().catch(undefined),
+  /** A campaign whose detail dialog opens with the page, for links from the email log. */
+  campaign: objectIdSchema.optional().catch(undefined),
   sort_by: z.enum(["created_at", "total"]).catch("created_at"),
   sort_dir: sortDirSchema.catch("desc"),
   page: pageSchema,
@@ -244,7 +246,8 @@ export function buildQueryString<T extends z.ZodObject>(
  * counts as a filter, and neither is cleared by "Reset filters": an admin who chose 100 rows per
  * page wants that choice to survive clearing a search box.
  */
-const LAYOUT_KEYS = new Set(["page", "per_page", "sort_by", "sort_dir", "days", "view"]);
+// `campaign` opens a dialog over the list rather than narrowing it.
+const LAYOUT_KEYS = new Set(["page", "per_page", "sort_by", "sort_dir", "days", "view", "campaign"]);
 
 /** How many filters are currently narrowing a list, for the reset button's badge. */
 export function countActiveFilters(params: Record<string, unknown>): number {

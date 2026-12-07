@@ -37,6 +37,9 @@ export default async function EmailLogPage({ searchParams }: PageProps<"/emails/
     <div className="flex flex-col">
       <PageHeader
         title="Email log"
+        // Every refresh scans a year of mail for the summary and the tab counts; sent mail does
+        // not need watching the way a running campaign does. Refresh by hand.
+        autoRefresh={false}
         description="Every email sent to a user, from sign-up codes and payment notices to campaigns, and whether the mail server accepted it."
         actions={
           <>

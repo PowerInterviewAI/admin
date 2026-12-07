@@ -93,6 +93,12 @@ export function countCampaignsTabs(params: EmailCampaignsSearchParams) {
   );
 }
 
+/** One campaign as a table row with its delivery log, for a dialog opened by a link. */
+export async function getEmailCampaignRow(campaignId: string): Promise<EmailCampaignRow | null> {
+  const campaign = await getEmailCampaign(campaignId);
+  return campaign ? toRow(campaign, heartbeatTimeoutMs()) : null;
+}
+
 /** The full document, delivery log included. Read only when a campaign's detail dialog opens. */
 export async function getEmailCampaign(campaignId: string): Promise<EmailCampaign | null> {
   return findOne({
