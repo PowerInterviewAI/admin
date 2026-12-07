@@ -153,6 +153,15 @@ function EmailBody({ detail, isLoading }: { detail: EmailLog | null; isLoading: 
     );
   }
 
+  // Backend stores no body when its template failed to render, since nothing was sent.
+  if (detail.content === "") {
+    return (
+      <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
+        No body was stored for this email: nothing was rendered or sent.
+      </p>
+    );
+  }
+
   return (
     <Tabs defaultValue="preview" className="min-w-0">
       <TabsList>

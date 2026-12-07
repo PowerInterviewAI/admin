@@ -112,7 +112,7 @@ export function countEmailLogTabs(params: EmailLogSearchParams) {
   );
 }
 
-/** One row with its body. Read only when the detail dialog opens. */
+/** With its body, which the list query leaves out to keep a page small. */
 export async function getEmailLog(id: string): Promise<EmailLog | null> {
   return findOne({
     collection: COLLECTIONS.emailLogs,

@@ -82,7 +82,7 @@ export const emailLogRowSchema = z
     // `.catch` because backend owns the enum: a new source reads as Other rather than taking the
     // whole page down.
     source: emailLogSourceSchema.or(z.literal("other")).catch("other"),
-    // Set only on the rows this app writes for a campaign recipient: which campaign sent it.
+    // Lets a failed campaign row link to its campaign's delivery list, where a later Retry shows.
     campaign_id: objectIdSchema.nullish().default(null),
   })
   .extend(timestampsSchema.shape);

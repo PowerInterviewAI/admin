@@ -139,7 +139,8 @@ function ViewportButton({
   );
 }
 
-/** Every fetch the email still attempts is refused: images, styles, fonts, frames. */
+// `img-src data:` and `font-src data:` keep inline assets, which reach nobody; everything else that
+// would leave the frame is refused.
 const NO_REMOTE_FETCHES = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
 
 /** `rel` values that make the browser contact a host, which `default-src` does not govern. */
@@ -151,11 +152,13 @@ const CONNECTING_RELS = ["preconnect", "dns-prefetch", "prefetch", "prerender", 
  * Parsed rather than patched with patterns: `DOMParser` builds an inert document (nothing in it
  * loads or runs), so each thing that could leave is removed by what it is. Meta refreshes and
  * resource hints go, because the CSP does not cover navigation or hints. Links lose their `href`, so
- * no click, middle-click or context-menu action can follow a tracked URL. A CSP blocks every other
- * fetch. The doctype is written back as it was, so the preview renders in the same mode as the
- * email did.
+ * no click, middle-click or context-menu action can follow a tracked URL.
+ *
+ * The result is a document, never re-serialized: parsing HTML twice can build a different tree the
+ * second time (text in one parse, a `<link>` in the next), which would bring back what was removed.
+ * `fillFrame` moves its nodes into the frame as they are.
  */
-function withoutRemoteContent(html: string): string {
+function sanitizeEmail(html: string): Document {
   const doc = new DOMParser().parseFromString(html, "text/html");
   for (const meta of doc.querySelectorAll("meta[http-equiv]")) {
     if (meta.getAttribute("http-equiv")?.trim().toLowerCase() === "refresh") meta.remove();
@@ -176,13 +179,24 @@ function withoutRemoteContent(html: string): string {
   const unreachable =
     "base, iframe, frame, frameset, object, embed, template, set, animate, animateMotion, animateTransform";
   for (const nested of doc.querySelectorAll(unreachable)) nested.remove();
+  return doc;
+}
 
-  const csp = doc.createElement("meta");
-  csp.httpEquiv = "Content-Security-Policy";
-  csp.content = NO_REMOTE_FETCHES;
-  doc.head.prepend(csp);
+/**
+ * What the frame parses: the email's own doctype, so it renders in the same mode, and the CSP,
+ * which then governs every node `fillFrame` adds. Nothing of the email itself.
+ */
+function frameSkeleton(email: Document): string {
+  return `${doctypeOf(email)}<html><head><meta http-equiv="Content-Security-Policy" content="${NO_REMOTE_FETCHES}"></head><body></body></html>`;
+}
 
-  return doctypeOf(doc) + doc.documentElement.outerHTML;
+/** Moves the sanitized email into the loaded skeleton, without parsing it again. */
+function fillFrame(frame: Document, email: Document) {
+  for (const attribute of email.documentElement.attributes) {
+    frame.documentElement.setAttribute(attribute.name, attribute.value);
+  }
+  for (const node of email.head.childNodes) frame.head.append(frame.importNode(node, true));
+  frame.body.replaceWith(frame.importNode(email.body, true));
 }
 
 /**
@@ -207,10 +221,14 @@ function blockLinkActivation(doc: Document) {
 function doctypeOf(doc: Document): string {
   const type = doc.doctype;
   if (!type) return "";
-  if (type.publicId) {
-    return `<!DOCTYPE ${type.name} PUBLIC "${type.publicId}"${type.systemId ? ` "${type.systemId}"` : ""}>`;
-  }
-  return type.systemId ? `<!DOCTYPE ${type.name} SYSTEM "${type.systemId}">` : `<!DOCTYPE ${type.name}>`;
+  // The identifiers come from the email, and a quote or `>` in one would end the doctype early and
+  // put the rest into the skeleton as markup; such a doctype is written without them.
+  const safe = (id: string) => (/["<>]/.test(id) ? "" : id);
+  const name = /^[A-Za-z]+$/.test(type.name) ? type.name : "html";
+  const publicId = safe(type.publicId);
+  const systemId = safe(type.systemId);
+  if (publicId) return `<!DOCTYPE ${name} PUBLIC "${publicId}"${systemId ? ` "${systemId}"` : ""}>`;
+  return systemId ? `<!DOCTYPE ${name} SYSTEM "${systemId}">` : `<!DOCTYPE ${name}>`;
 }
 
 /**
@@ -244,19 +262,28 @@ export function PreviewFrame({
   /**
    * For mail someone else sent (the email log): opening it must not fire its tracking pixels,
    * send the admin's address to the hosts its images are on, or follow a tracked link. See
-   * `withoutRemoteContent`.
+   * `sanitizeEmail`.
    */
   blockRemote?: boolean;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const scrollTop = useRef(0);
+  // The sanitized email waiting for its skeleton to load, when `blockRemote` is on.
+  const pendingEmail = useRef<Document | null>(null);
 
   useEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
 
     scrollTop.current = frame.contentDocument?.documentElement.scrollTop ?? 0;
-    frame.srcdoc = blockRemote ? withoutRemoteContent(html) : html;
+    if (blockRemote) {
+      const email = sanitizeEmail(html);
+      pendingEmail.current = email;
+      frame.srcdoc = frameSkeleton(email);
+    } else {
+      pendingEmail.current = null;
+      frame.srcdoc = html;
+    }
   }, [html, blockRemote]);
 
   return (
@@ -270,8 +297,11 @@ export function PreviewFrame({
       onLoad={(event) => {
         const doc = event.currentTarget.contentDocument;
         if (!doc) return;
+        if (blockRemote && pendingEmail.current) {
+          fillFrame(doc, pendingEmail.current);
+          blockLinkActivation(doc);
+        }
         doc.documentElement.scrollTop = scrollTop.current;
-        if (blockRemote) blockLinkActivation(doc);
       }}
       className={cn(
         "h-144 max-w-full shrink-0 rounded-md border bg-white transition-[width] duration-200",
