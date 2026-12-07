@@ -139,7 +139,7 @@ function ViewportButton({
   );
 }
 
-/** Fetches anything the email still tries are refused: images, styles, fonts, frames. */
+/** Every fetch the email still attempts is refused: images, styles, fonts, frames. */
 const NO_REMOTE_FETCHES = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
 
 /** `rel` values that make the browser contact a host, which `default-src` does not govern. */
@@ -163,8 +163,17 @@ function withoutRemoteContent(html: string): string {
   for (const link of doc.querySelectorAll<HTMLLinkElement>("link[rel]")) {
     if (CONNECTING_RELS.some((rel) => link.relList.contains(rel))) link.remove();
   }
-  for (const anchor of doc.querySelectorAll("a[href], area[href]")) anchor.removeAttribute("href");
-  for (const base of doc.querySelectorAll("base")) base.remove();
+  // Every `href` by its local name, which also catches an SVG link's namespaced `xlink:href` that
+  // an `[href]` selector misses.
+  for (const element of doc.querySelectorAll("*")) {
+    for (const attribute of [...element.attributes]) {
+      if (attribute.localName === "href") element.removeAttributeNode(attribute);
+    }
+  }
+  // Nested documents carry their own links where no selector here reaches (`srcdoc`).
+  for (const nested of doc.querySelectorAll("base, iframe, frame, frameset, object, embed")) {
+    nested.remove();
+  }
 
   const csp = doc.createElement("meta");
   csp.httpEquiv = "Content-Security-Policy";

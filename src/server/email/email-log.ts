@@ -58,7 +58,11 @@ async function insert(entry: EmailLogEntry, status: EmailLogStatus, now: number)
       email_type: entry.emailType,
       // Code points, like backend's `len()`: `.length` counts UTF-16 units, and slicing by them can
       // split an emoji in two.
-      content: withoutPartialTag(characters.slice(0, EMAIL_LOG_CONTENT_MAX_CHARS).join("")),
+      // Only a body that was cut can end inside a tag; a whole one may end in a bare `<` of its own.
+      content:
+        characters.length > EMAIL_LOG_CONTENT_MAX_CHARS
+          ? withoutPartialTag(characters.slice(0, EMAIL_LOG_CONTENT_MAX_CHARS).join(""))
+          : entry.html,
       content_length: characters.length,
       content_truncated: characters.length > EMAIL_LOG_CONTENT_MAX_CHARS,
       status,
