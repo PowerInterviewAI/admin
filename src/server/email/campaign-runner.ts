@@ -129,9 +129,28 @@ export function startCampaign({ schedule = detach, ...args }: RunCampaignArgs): 
         console.error(`Campaign ${args.campaignId} stopped unexpectedly`, error);
         await finish(args.campaignId, args.runId, "failed", describeSmtpError(error));
       })
-      .finally(() => Promise.allSettled(logWrites)),
+      .finally(() => settleLogWrites(logWrites)),
   );
 }
+
+/**
+ * Waits for the run's log inserts, but not past `LOG_SETTLE_MS`: an unreachable database would
+ * otherwise hold the scheduled work open for the driver's whole server-selection timeout, out of
+ * the same `maxDuration` the sends ran under. Inserts still pending after that may be lost.
+ */
+async function settleLogWrites(writes: Promise<void>[]): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      console.warn("Gave up waiting for email log inserts after a campaign run");
+      resolve();
+    }, LOG_SETTLE_MS);
+  });
+  await Promise.race([Promise.allSettled(writes), deadline]);
+  clearTimeout(timer);
+}
+
+const LOG_SETTLE_MS = 10_000;
 
 async function runCampaign({
   campaignId,

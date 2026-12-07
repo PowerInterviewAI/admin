@@ -107,8 +107,9 @@ export async function sendTestEmail(input: unknown): Promise<ActionResult> {
   }
 
   // Recorded in the email log but still not in `email_campaigns`: the log is every email that
-  // left, and its "Test sends" tab keeps these apart from the real ones.
-  await recordEmail({
+  // left, and its "Test sends" tab keeps these apart from the real ones. Not awaited: `keepAlive`
+  // hands the insert to `after()`, so the admin's answer does not wait on the database.
+  void recordEmail({
     config,
     toEmail: to,
     toName: name,
