@@ -156,17 +156,20 @@ export function CampaignsView({
   // A link that opened nothing; say why, and drop the param either way. Decided once, on arrival:
   // a later refresh whose linked read fails (under an open dialog, or just as it closes) is not a
   // missed link, and closing a dialog drops the param itself.
-  const [linkMissed] = useState(() => params.campaign !== undefined && linkedCampaign === null);
+  const missedLink = useRef(
+    params.campaign !== undefined && linkedCampaign === null
+      ? { failed: linkedCampaignFailed, page: params.page }
+      : null,
+  );
   useEffect(() => {
-    if (!linkMissed) return;
-    toast.error(
-      linkedCampaignFailed
-        ? "Could not load that campaign"
-        : "That campaign no longer exists",
-      { id: "linked-campaign-missing" },
-    );
-    setParams({ campaign: undefined, page: params.page }, { replace: true });
-  }, [linkMissed, linkedCampaignFailed, params.page, setParams]);
+    const missed = missedLink.current;
+    if (!missed) return;
+    missedLink.current = null;
+    toast.error(missed.failed ? "Could not load that campaign" : "That campaign no longer exists", {
+      id: "linked-campaign-missing",
+    });
+    setParams({ campaign: undefined, page: missed.page }, { replace: true });
+  }, [setParams]);
 
   const openCampaign = (row: EmailCampaignRow) => {
     openId.current = row._id;
