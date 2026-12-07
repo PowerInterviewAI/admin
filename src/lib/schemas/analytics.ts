@@ -178,6 +178,7 @@ export interface EmailLogSummary {
   total: number;
   sent: number;
   failed: number;
+  unconfirmed: number;
   recipients: number;
   latest: number | null;
 }

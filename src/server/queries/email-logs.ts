@@ -25,9 +25,10 @@ function buildEmailLogFilter(params: EmailLogSearchParams): Filter<Document> {
   const and: Document[] = [];
 
   if (params.status) and.push({ status: params.status });
-  // Rows written before `source` existed are all backend's, so "transactional" has to match them.
+  // The same rule as `emailLogRowSchema`'s `.catch("backend")`: anything that is not one of this
+  // app's own sources reads as transactional, so the tab has to count it as transactional too.
   if (params.source === "backend") {
-    and.push({ $or: [{ source: "backend" }, { source: { $exists: false } }] });
+    and.push({ source: { $nin: ["campaign", "test"] } });
   } else if (params.source) {
     and.push({ source: params.source });
   }
@@ -47,7 +48,9 @@ export async function listEmailLogs(params: EmailLogSearchParams): Promise<Page<
     collection: COLLECTIONS.emailLogs,
     schema: emailLogRowSchema,
     filter: buildEmailLogFilter(params),
-    sort: { created_at: params.sort_dir === "asc" ? 1 : -1 },
+    // `_id` breaks ties: two writers can stamp the same millisecond, and an unstable order would
+    // show a row on two pages and drop another.
+    sort: { created_at: params.sort_dir === "asc" ? 1 : -1, _id: params.sort_dir === "asc" ? 1 : -1 },
     offset: (params.page - 1) * params.per_page,
     limit: params.per_page,
     projection: WITHOUT_CONTENT,
@@ -62,6 +65,7 @@ export async function getEmailLogSummary(params: EmailLogSearchParams): Promise<
       total: { $sum: 1 },
       sent: countWhere({ $eq: ["$status", "sent"] }),
       failed: countWhere({ $eq: ["$status", "failed"] }),
+      unconfirmed: countWhere({ $eq: ["$status", "unconfirmed"] }),
       latest: { $max: "$created_at" },
       addresses: { $addToSet: "$to_email" },
     },
@@ -69,10 +73,11 @@ export async function getEmailLogSummary(params: EmailLogSearchParams): Promise<
       total: 1,
       sent: 1,
       failed: 1,
+      unconfirmed: 1,
       latest: 1,
       recipients: countDistinctSet("addresses"),
     },
-    empty: { total: 0, sent: 0, failed: 0, recipients: 0, latest: null },
+    empty: { total: 0, sent: 0, failed: 0, unconfirmed: 0, recipients: 0, latest: null },
   });
 }
 

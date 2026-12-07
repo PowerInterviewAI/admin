@@ -7,9 +7,20 @@ import { objectIdSchema, timestampsSchema } from "@/lib/schemas/common";
  * its transactional mail there and this app writes its campaign and test sends (see
  * `src/server/email/email-log.ts`), so the collection is the one place every email can be seen.
  */
-export const EMAIL_LOG_STATUSES = ["sent", "failed"] as const;
+/**
+ * `unconfirmed` is backend's: a timeout or a dropped connection after the mail transaction had
+ * started, which can come after the server accepted the message. It is kept apart from `failed` so
+ * nobody resends a code that probably arrived.
+ */
+export const EMAIL_LOG_STATUSES = ["sent", "failed", "unconfirmed"] as const;
 export const emailLogStatusSchema = z.enum(EMAIL_LOG_STATUSES);
 export type EmailLogStatus = z.infer<typeof emailLogStatusSchema>;
+
+export const EMAIL_LOG_STATUS_LABELS: Record<EmailLogStatus, string> = {
+  sent: "Delivered",
+  failed: "Failed",
+  unconfirmed: "Unconfirmed",
+};
 
 export const EMAIL_LOG_SOURCES = ["backend", "campaign", "test"] as const;
 export const emailLogSourceSchema = z.enum(EMAIL_LOG_SOURCES);
@@ -44,7 +55,7 @@ export const emailLogRowSchema = z
     // `.catch` because backend owns the enum: a new source should read as transactional mail, not
     // take the whole page down. The status has no such fallback, since guessing "sent" would be a lie.
     source: emailLogSourceSchema.catch("backend"),
-    // Set only on campaign rows, so the dialog can link back to the campaign.
+    // Set only on the rows this app writes for a campaign recipient: which campaign sent it.
     campaign_id: objectIdSchema.nullish().default(null),
   })
   .extend(timestampsSchema.shape);

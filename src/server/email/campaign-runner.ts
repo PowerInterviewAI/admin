@@ -215,19 +215,23 @@ async function runCampaign({
         attemptTimeoutMs,
       );
 
-      // One row per recipient for the final outcome, not per attempt: the log answers "did this
-      // person get it", and the retries already show on the campaign's own delivery row.
-      await recordEmail({
-        config,
-        toEmail: target.email,
-        toName: target.name,
-        subject: message.subject,
-        html,
-        emailType: message.template,
-        source: "campaign",
-        error: outcome.ok ? null : describeSmtpError(outcome.error),
-        campaignId,
-      });
+      // The campaign document first: it is the authority on who a campaign reached, and a run cut
+      // off between the two writes must not leave a delivered recipient pending for Retry to mail
+      // again. The log row follows even when that write finds the run superseded, since the send
+      // still happened. One row per recipient for the final outcome, not per attempt: the retries
+      // already show on the campaign's delivery row.
+      const logOutcome = () =>
+        recordEmail({
+          config,
+          toEmail: target.email,
+          toName: target.name,
+          subject: message.subject,
+          html,
+          emailType: message.template,
+          source: "campaign",
+          error: outcome.ok ? null : describeSmtpError(outcome.error),
+          campaignId,
+        });
 
       if (outcome.ok) {
         sent += 1;
@@ -242,7 +246,7 @@ async function runCampaign({
           sent_count: sent,
           updated_at: currentTimestampMs(),
         };
-        await write(update);
+        await write(update).finally(logOutcome);
       } else {
         failed += 1;
 
@@ -253,7 +257,7 @@ async function runCampaign({
           failed_count: failed,
           updated_at: currentTimestampMs(),
         };
-        await write(update);
+        await write(update).finally(logOutcome);
       }
 
       // Paces the run under the provider's rate limit, the same way the Python sender's `sleep(1)`

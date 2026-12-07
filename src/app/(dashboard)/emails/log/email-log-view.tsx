@@ -2,19 +2,19 @@
 
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState, useTransition } from "react";
-import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
 import { ExportButton } from "@/components/export-button";
 import { FilterTabs } from "@/components/filter-tabs";
 import { DateRangeFilter, FilterBar, FilterSelect, SearchInput } from "@/components/filters";
 import { useListParams } from "@/hooks/use-list-params";
-import { formatDate, titleCase } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { EMAIL_LOG_TABS, type ListTabCounts } from "@/lib/list-tabs";
 import type { Page } from "@/lib/schemas/common";
 import {
   EMAIL_LOG_SOURCE_LABELS,
   EMAIL_LOG_SOURCES,
+  EMAIL_LOG_STATUS_LABELS,
   EMAIL_LOG_STATUSES,
   type EmailLog,
   type EmailLogRow,
@@ -92,15 +92,19 @@ export function EmailLogView({
   // The dialog opens on the row the table already has and fills in the body when it arrives.
   const [selected, setSelected] = useState<EmailLogRow | null>(null);
   const [detail, setDetail] = useState<EmailLog | null>(null);
+  // Shown in the dialog in place of the body, with a retry: a toast alone would leave the dialog
+  // on a skeleton that never resolves.
+  const [loadError, setLoadError] = useState<{ id: string; message: string } | null>(null);
   const [isLoadingDetail, startLoadingDetail] = useTransition();
 
   const openLog = (row: EmailLogRow) => {
     setSelected(row);
     setDetail(null);
+    setLoadError(null);
     startLoadingDetail(async () => {
       const result = await loadEmailLog(row._id);
       if (!result.ok) {
-        toast.error(result.error);
+        setLoadError({ id: row._id, message: result.error });
         return;
       }
       setDetail(result.data);
@@ -110,6 +114,7 @@ export function EmailLogView({
   const closeLog = () => {
     setSelected(null);
     setDetail(null);
+    setLoadError(null);
   };
 
   const pagination = useMemo(
@@ -164,7 +169,7 @@ export function EmailLogView({
           value={params.status}
           options={EMAIL_LOG_STATUSES}
           onChange={(status) => setParams({ status })}
-          formatOption={titleCase}
+          formatOption={(status) => EMAIL_LOG_STATUS_LABELS[status]}
           className="w-40"
         />
         <DateRangeFilter
@@ -193,6 +198,8 @@ export function EmailLogView({
         // A slow response for a row clicked earlier must not fill in the one open now.
         detail={detail && selected && detail._id === selected._id ? detail : null}
         isLoading={isLoadingDetail}
+        error={loadError && selected && loadError.id === selected._id ? loadError.message : null}
+        onRetry={() => selected && openLog(selected)}
         onClose={closeLog}
       />
     </>

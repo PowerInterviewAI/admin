@@ -1,6 +1,7 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -13,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatDate, formatNumber, titleCase } from "@/lib/format";
 import {
   EMAIL_LOG_SOURCE_LABELS,
+  EMAIL_LOG_STATUS_LABELS,
   type EmailLog,
   type EmailLogRow,
   type EmailLogStatus,
@@ -20,12 +22,14 @@ import {
 
 import { PreviewFrame } from "../email-preview";
 
+const STATUS_VARIANTS = {
+  sent: "secondary",
+  failed: "destructive",
+  unconfirmed: "outline",
+} as const satisfies Record<EmailLogStatus, "secondary" | "destructive" | "outline">;
+
 export function EmailLogStatusBadge({ status }: { status: EmailLogStatus }) {
-  return (
-    <Badge variant={status === "sent" ? "secondary" : "destructive"}>
-      {status === "sent" ? "Delivered" : "Failed"}
-    </Badge>
-  );
+  return <Badge variant={STATUS_VARIANTS[status]}>{EMAIL_LOG_STATUS_LABELS[status]}</Badge>;
 }
 
 interface EmailLogDialogProps {
@@ -34,10 +38,20 @@ interface EmailLogDialogProps {
   /** The same email with its body, once the round trip finishes. */
   detail: EmailLog | null;
   isLoading: boolean;
+  /** Why the body could not be loaded, for the row that is open. */
+  error: string | null;
+  onRetry: () => void;
   onClose: () => void;
 }
 
-export function EmailLogDialog({ log, detail, isLoading, onClose }: EmailLogDialogProps) {
+export function EmailLogDialog({
+  log,
+  detail,
+  isLoading,
+  error,
+  onRetry,
+  onClose,
+}: EmailLogDialogProps) {
   return (
     <Dialog open={!!log} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-2xl">
@@ -60,13 +74,35 @@ export function EmailLogDialog({ log, detail, isLoading, onClose }: EmailLogDial
               <Party label="To" name={log.to_name} email={log.to_email} />
             </div>
 
+            {log.status === "unconfirmed" && (
+              <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
+                The connection was interrupted after the message started going out, so the mail
+                server may have accepted it. Check with the user before sending it again.
+              </p>
+            )}
+
             {log.error && (
-              <p className="rounded-md bg-destructive/10 p-3 text-sm break-words text-destructive">
+              <p
+                className={
+                  log.status === "failed"
+                    ? "rounded-md bg-destructive/10 p-3 text-sm break-words text-destructive"
+                    : "text-sm break-words text-muted-foreground"
+                }
+              >
                 {log.error}
               </p>
             )}
 
-            <EmailBody key={log._id} detail={detail} isLoading={isLoading} />
+            {error && !isLoading ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm">
+                <span className="text-destructive">{error}</span>
+                <Button variant="outline" size="sm" onClick={onRetry}>
+                  Try again
+                </Button>
+              </div>
+            ) : (
+              <EmailBody key={log._id} detail={detail} isLoading={isLoading} />
+            )}
           </>
         )}
       </DialogContent>
