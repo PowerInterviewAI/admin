@@ -19,11 +19,19 @@ export const EMAIL_LOG_STATUSES = ["sent", "failed", "unconfirmed"] as const;
 export const emailLogStatusSchema = z.enum(EMAIL_LOG_STATUSES);
 export type EmailLogStatus = z.infer<typeof emailLogStatusSchema>;
 
-export const EMAIL_LOG_STATUS_LABELS: Record<EmailLogStatus, string> = {
+/**
+ * What a row's `status` reads as. `unknown` is display-only, like the source's `other`: a status a
+ * newer backend added. Shown as unknown rather than guessed, since guessing "sent" would be a lie,
+ * and rather than failing the whole page over one row.
+ */
+export type EmailLogRowStatus = EmailLogStatus | "unknown";
+
+export const EMAIL_LOG_STATUS_LABELS: Record<EmailLogRowStatus, string> = {
   // The mail server took it. A bounce that comes back later is not seen here, so not "Delivered".
   sent: "Sent",
   failed: "Failed",
   unconfirmed: "Unconfirmed",
+  unknown: "Unknown",
 };
 
 export const EMAIL_LOG_SOURCES = ["backend", "campaign", "test"] as const;
@@ -63,10 +71,10 @@ export const emailLogRowSchema = z
     email_type: z.string().nullish().default(null),
     content_length: z.number().int().nonnegative(),
     content_truncated: z.boolean().default(false),
-    status: emailLogStatusSchema,
+    status: emailLogStatusSchema.or(z.literal("unknown")).catch("unknown"),
     error: z.string().nullish().default(null),
     // `.catch` because backend owns the enum: a new source reads as Other rather than taking the
-    // whole page down. The status has no such fallback, since guessing "sent" would be a lie.
+    // whole page down.
     source: emailLogSourceSchema.or(z.literal("other")).catch("other"),
     // Set only on the rows this app writes for a campaign recipient: which campaign sent it.
     campaign_id: objectIdSchema.nullish().default(null),

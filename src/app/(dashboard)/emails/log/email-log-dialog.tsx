@@ -20,7 +20,7 @@ import {
   EMAIL_LOG_STATUS_LABELS,
   type EmailLog,
   type EmailLogRow,
-  type EmailLogStatus,
+  type EmailLogRowStatus,
 } from "@/lib/schemas/email-log";
 
 import { PreviewFrame } from "../email-preview";
@@ -29,10 +29,18 @@ const STATUS_VARIANTS = {
   sent: "secondary",
   failed: "destructive",
   unconfirmed: "outline",
-} as const satisfies Record<EmailLogStatus, "secondary" | "destructive" | "outline">;
+  unknown: "outline",
+} as const satisfies Record<
+  EmailLogRowStatus,
+  "secondary" | "destructive" | "outline"
+>;
 
-export function EmailLogStatusBadge({ status }: { status: EmailLogStatus }) {
-  return <Badge variant={STATUS_VARIANTS[status]}>{EMAIL_LOG_STATUS_LABELS[status]}</Badge>;
+export function EmailLogStatusBadge({ status }: { status: EmailLogRowStatus }) {
+  return (
+    <Badge variant={STATUS_VARIANTS[status]}>
+      {EMAIL_LOG_STATUS_LABELS[status]}
+    </Badge>
+  );
 }
 
 interface EmailLogDialogProps {
@@ -63,7 +71,8 @@ export function EmailLogDialog({
             <DialogHeader>
               <DialogTitle className="pr-8">{log.subject}</DialogTitle>
               <DialogDescription>
-                {formatDate(log.created_at)} - {EMAIL_LOG_SOURCE_LABELS[log.source]}
+                {formatDate(log.created_at)} -{" "}
+                {EMAIL_LOG_SOURCE_LABELS[log.source]}
                 {log.email_type && ` - ${titleCase(log.email_type)} style`}
               </DialogDescription>
             </DialogHeader>
@@ -79,15 +88,17 @@ export function EmailLogDialog({
 
             {log.status === "unconfirmed" && (
               <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
-                The connection was interrupted after the message started going out, so the mail
-                server may have accepted it. Check with the user before sending it again.
+                The connection was interrupted after the message started going
+                out, so the mail server may have accepted it. Check with the
+                user before sending it again.
               </p>
             )}
 
             {log.status === "failed" && log.source === "campaign" && (
               <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
-                This is how one campaign run ended for this recipient. A later Retry may have
-                reached them, which shows as a Sent row of its own and on the campaign in{" "}
+                This is how one campaign run ended for this recipient. A later
+                Retry may have reached them, which shows as a Sent row of its
+                own and on the campaign in{" "}
                 <Link
                   href={
                     log.campaign_id
@@ -132,7 +143,15 @@ export function EmailLogDialog({
   );
 }
 
-function Party({ label, name, email }: { label: string; name: string | null; email: string }) {
+function Party({
+  label,
+  name,
+  email,
+}: {
+  label: string;
+  name: string | null;
+  email: string;
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <span className="text-xs text-muted-foreground">{label}</span>
@@ -142,7 +161,13 @@ function Party({ label, name, email }: { label: string; name: string | null; ema
   );
 }
 
-function EmailBody({ detail, isLoading }: { detail: EmailLog | null; isLoading: boolean }) {
+function EmailBody({
+  detail,
+  isLoading,
+}: {
+  detail: EmailLog | null;
+  isLoading: boolean;
+}) {
   if (isLoading || !detail) {
     return (
       <div className="flex flex-col gap-2">
@@ -162,8 +187,8 @@ function EmailBody({ detail, isLoading }: { detail: EmailLog | null; isLoading: 
       {detail.content_truncated && (
         <p className="pt-3 text-xs text-muted-foreground">
           Only the first {formatNumber(Array.from(detail.content).length)} of{" "}
-          {formatNumber(detail.content_length)} characters were kept, so the end of this email is
-          missing.
+          {formatNumber(detail.content_length)} characters were kept, so the end
+          of this email is missing.
         </p>
       )}
 
