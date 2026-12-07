@@ -168,7 +168,12 @@ function blockLinkClicks(doc: Document) {
   doc.addEventListener(
     "click",
     (event) => {
-      if (event.target instanceof Element && event.target.closest("a, area")) event.preventDefault();
+      // Not `instanceof Element`: the target comes from the frame's own realm, whose `Element` is not
+      // this window's, so that check is always false.
+      const target = event.target as Node | null;
+      if (target?.nodeType === Node.ELEMENT_NODE && (target as Element).closest("a, area")) {
+        event.preventDefault();
+      }
     },
     true,
   );
