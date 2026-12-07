@@ -82,6 +82,8 @@ async function insert(entry: EmailLogEntry, status: EmailLogStatus, now: number)
  * the rest of the preview. Backend does the same.
  */
 function withoutPartialTag(cut: string): string {
-  const open = cut.lastIndexOf("<");
-  return open > cut.lastIndexOf(">") ? cut.slice(0, open) : cut;
+  // Only something shaped like a tag start (`<` then a letter, `/` or `!`) with no `>` after it, and
+  // only near the end: a bare `<` in earlier text must not cost the body thousands of characters.
+  const tail = /<[A-Za-z/!][^<>]*$/.exec(cut.slice(-2000));
+  return tail ? cut.slice(0, cut.length - tail[0].length) : cut;
 }
