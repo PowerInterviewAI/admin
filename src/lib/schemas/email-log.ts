@@ -2,11 +2,13 @@ import { z } from "zod";
 
 import { objectIdSchema, timestampsSchema } from "@/lib/schemas/common";
 
-/**
- * One send attempt from `email_logs`, mirroring backend's `app/models/email_log.py`. Backend writes
- * its transactional mail there and this app writes its campaign and test sends (see
- * `src/server/email/email-log.ts`), so the collection is the one place every email can be seen.
+/*
+ * `email_logs`, mirroring backend's `app/models/email_log.py`: one row per email. Backend writes one
+ * per transactional send attempt, and this app one per campaign recipient (the final outcome) and
+ * per test send (see `src/server/email/email-log.ts`), so the collection is the one place every
+ * email can be seen.
  */
+
 /**
  * `unconfirmed` is backend's alone: a timeout or a dropped connection after the mail transaction had
  * started, which can come after the server accepted the message. It is kept apart from `failed` so

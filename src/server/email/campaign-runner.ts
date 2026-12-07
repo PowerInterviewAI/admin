@@ -115,15 +115,21 @@ class ControlRequested extends Error {
 export function startCampaign({ schedule = detach, ...args }: RunCampaignArgs): void {
   // Nothing awaits this, so an unhandled rejection here would take down the process rather than
   // fail the campaign. `runCampaign` already catches per recipient; this is the last resort.
+  //
+  // Email log inserts that outlast `recordEmail`'s short wait are collected and awaited before the
+  // scheduled work settles: `after` keeps the function alive only while this promise is pending.
+  const logWrites: Promise<void>[] = [];
   schedule(() =>
-    runCampaign(args).catch(async (error: unknown) => {
-      if (error instanceof SupersededRun) {
-        console.warn(`Campaign ${args.campaignId}: run ${args.runId} was superseded by a retry`);
-        return;
-      }
-      console.error(`Campaign ${args.campaignId} stopped unexpectedly`, error);
-      await finish(args.campaignId, args.runId, "failed", describeSmtpError(error));
-    }),
+    runCampaign(args, logWrites)
+      .catch(async (error: unknown) => {
+        if (error instanceof SupersededRun) {
+          console.warn(`Campaign ${args.campaignId}: run ${args.runId} was superseded by a retry`);
+          return;
+        }
+        console.error(`Campaign ${args.campaignId} stopped unexpectedly`, error);
+        await finish(args.campaignId, args.runId, "failed", describeSmtpError(error));
+      })
+      .finally(() => Promise.allSettled(logWrites)),
   );
 }
 
@@ -136,7 +142,7 @@ async function runCampaign({
   initialFailed,
   runId,
   attemptTimeoutMs = SEND_ATTEMPT_TIMEOUT_MS,
-}: Omit<RunCampaignArgs, "schedule">): Promise<void> {
+}: Omit<RunCampaignArgs, "schedule">, logWrites: Promise<void>[]): Promise<void> {
   const collection = getCollection(COLLECTIONS.emailCampaigns);
   const owned = { _id: toObjectId(campaignId), run_id: runId };
 
@@ -231,6 +237,7 @@ async function runCampaign({
           source: "campaign",
           error: outcome.ok ? null : (outcome.error ?? new Error("The send failed")),
           campaignId,
+          keepAlive: (write) => logWrites.push(write),
         });
 
       if (outcome.ok) {

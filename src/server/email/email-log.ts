@@ -22,7 +22,8 @@ export interface EmailLogEntry {
   /**
    * Keeps the insert alive past the response on a serverless host. A test send passes `after`: once
    * the action has answered, an insert still waiting on a slow database would otherwise be frozen
-   * with the function and never land. The campaign runner already runs inside `after`.
+   * with the function and never land. The campaign runner collects its writes and awaits them
+   * before the work it scheduled with `after` settles.
    */
   keepAlive?: (write: Promise<void>) => void;
 }
