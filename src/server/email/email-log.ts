@@ -6,7 +6,7 @@ import {
   type EmailLogStatus,
 } from "@/lib/schemas/email-log";
 import { COLLECTIONS, currentTimestampMs, getCollection, toObjectId } from "@/server/db";
-import { type EmailConfig, describeSmtpError, isUnconfirmedSmtpError } from "@/server/email/transport";
+import { type EmailConfig, describeSmtpError } from "@/server/email/transport";
 
 export interface EmailLogEntry {
   config: EmailConfig;
@@ -38,8 +38,10 @@ const RECORD_WAIT_MS = 2000;
  * write failed would report the opposite of what the mail server did.
  */
 export async function recordEmail(entry: EmailLogEntry): Promise<void> {
-  const status: EmailLogStatus =
-    entry.error === null ? "sent" : isUnconfirmedSmtpError(entry.error) ? "unconfirmed" : "failed";
+  // Never `unconfirmed` from here: nodemailer tags every socket error and timeout as connection
+  // phase, so it cannot say whether the mail transaction had started. These rows say what the
+  // campaign's own delivery row says, which is also what its Retry acts on.
+  const status: EmailLogStatus = entry.error === null ? "sent" : "failed";
   const now = currentTimestampMs();
 
   const write = insert(entry, status, now);
@@ -49,6 +51,7 @@ export async function recordEmail(entry: EmailLogEntry): Promise<void> {
 }
 
 async function insert(entry: EmailLogEntry, status: EmailLogStatus, now: number): Promise<void> {
+  const characters = Array.from(entry.html);
   try {
     await getCollection(COLLECTIONS.emailLogs).insertOne({
       from_email: entry.config.fromAddress,
@@ -57,9 +60,11 @@ async function insert(entry: EmailLogEntry, status: EmailLogStatus, now: number)
       to_name: entry.toName,
       subject: entry.subject,
       email_type: entry.emailType,
-      content: entry.html.slice(0, EMAIL_LOG_CONTENT_MAX_CHARS),
-      content_length: entry.html.length,
-      content_truncated: entry.html.length > EMAIL_LOG_CONTENT_MAX_CHARS,
+      // Code points, like backend's `len()`: `.length` counts UTF-16 units, and slicing by them can
+      // split an emoji in two.
+      content: characters.slice(0, EMAIL_LOG_CONTENT_MAX_CHARS).join(""),
+      content_length: characters.length,
+      content_truncated: characters.length > EMAIL_LOG_CONTENT_MAX_CHARS,
       status,
       error: entry.error === null ? null : describeSmtpError(entry.error),
       source: entry.source,

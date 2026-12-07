@@ -8,9 +8,10 @@ import { objectIdSchema, timestampsSchema } from "@/lib/schemas/common";
  * `src/server/email/email-log.ts`), so the collection is the one place every email can be seen.
  */
 /**
- * `unconfirmed` is backend's: a timeout or a dropped connection after the mail transaction had
+ * `unconfirmed` is backend's alone: a timeout or a dropped connection after the mail transaction had
  * started, which can come after the server accepted the message. It is kept apart from `failed` so
- * nobody resends a code that probably arrived.
+ * nobody resends a code that probably arrived. This app cannot tell that stage apart (see
+ * `recordEmail`), so its own rows are only ever sent or failed.
  */
 export const EMAIL_LOG_STATUSES = ["sent", "failed", "unconfirmed"] as const;
 export const emailLogStatusSchema = z.enum(EMAIL_LOG_STATUSES);

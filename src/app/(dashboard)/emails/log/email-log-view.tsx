@@ -20,6 +20,7 @@ import {
   type EmailLogRow,
 } from "@/lib/schemas/email-log";
 import { type EmailLogSearchParams, emailLogSearchParamsSchema } from "@/lib/search-params";
+import { cn } from "@/lib/utils";
 import { loadEmailLog } from "@/server/actions/email-logs";
 import { exportEmailLogsCsv } from "@/server/actions/exports";
 
@@ -59,7 +60,12 @@ const columns: ColumnDef<EmailLogRow, unknown>[] = [
     accessorKey: "error",
     header: "Error",
     cell: ({ row }) => (
-      <span className="block max-w-xs truncate text-xs text-destructive">
+      <span
+        className={cn(
+          "block max-w-xs truncate text-xs",
+          row.original.status === "failed" ? "text-destructive" : "text-muted-foreground",
+        )}
+      >
         {row.original.error ?? ""}
       </span>
     ),
@@ -98,25 +104,35 @@ export function EmailLogView({
   // on a skeleton that never resolves.
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
-  const requestedId = useRef<string | null>(null);
+  // A token per request rather than the row id, so opening the same row twice cannot let the first
+  // reply land after the second.
+  const latestRequest = useRef(0);
 
   const openLog = async (row: EmailLogRow) => {
-    requestedId.current = row._id;
+    const request = ++latestRequest.current;
     setSelected(row);
     setDetail(null);
     setLoadError(null);
     setIsLoadingDetail(true);
 
-    const result = await loadEmailLog(row._id);
-    if (requestedId.current !== row._id) return;
+    let next: { detail: EmailLog } | { error: string };
+    try {
+      const result = await loadEmailLog(row._id);
+      next = result.ok ? { detail: result.data } : { error: result.error };
+    } catch {
+      // A server action call rejects outright when the request never completes (offline, or a
+      // deploy changed the action's id).
+      next = { error: "Could not reach the server to load this email" };
+    }
+    if (latestRequest.current !== request) return;
 
-    if (result.ok) setDetail(result.data);
-    else setLoadError(result.error);
+    if ("detail" in next) setDetail(next.detail);
+    else setLoadError(next.error);
     setIsLoadingDetail(false);
   };
 
   const closeLog = () => {
-    requestedId.current = null;
+    latestRequest.current += 1;
     setSelected(null);
     setDetail(null);
     setLoadError(null);
