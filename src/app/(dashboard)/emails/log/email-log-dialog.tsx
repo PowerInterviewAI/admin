@@ -175,7 +175,7 @@ function EmailBody({ detail, isLoading }: { detail: EmailLog | null; isLoading: 
           <PreviewFrame html={detail.content} width={640} className="h-96" blockRemote />
         </div>
         <p className="pt-2 text-xs text-muted-foreground">
-          Remote images are not loaded, so opening this does not count as the recipient reading it.
+          Remote images are not loaded and links are off, so opening this does not count as the recipient reading it.
         </p>
       </TabsContent>
 

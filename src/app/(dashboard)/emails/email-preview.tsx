@@ -140,6 +140,24 @@ function ViewportButton({
 }
 
 /**
+ * Keeps a previewed email from reaching any other host. The CSP blocks every remote fetch (images,
+ * styles, fonts), and `<base target="_blank">` turns each link into a popup, which the sandbox
+ * blocks, so a click cannot follow a tracked URL either.
+ */
+const NO_REMOTE_CONTENT = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"><base target="_blank">`;
+
+/**
+ * Puts `NO_REMOTE_CONTENT` straight after a leading doctype rather than before it: a tag ahead of
+ * the doctype makes the parser ignore it, and the preview would render in quirks mode, unlike the
+ * email as received. The parser then places both tags in the head, before any image in the body.
+ */
+function withoutRemoteContent(html: string): string {
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  if (!doctype) return NO_REMOTE_CONTENT + html;
+  return doctype[0] + NO_REMOTE_CONTENT + html.slice(doctype[0].length);
+}
+
+/**
  * Renders the email in an isolated document.
  *
  * `srcdoc` is assigned imperatively rather than passed as a React prop, so the swap is not tied to
@@ -157,12 +175,6 @@ function ViewportButton({
  * restore. `allow-scripts` is deliberately withheld, so the raw author-written campaign body
  * cannot execute anything.
  */
-/**
- * Blocks every remote fetch in a previewed email. Put first in the srcdoc, the parser places it
- * in the head before the body's images are reached.
- */
-const NO_REMOTE_CONTENT = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">`;
-
 export function PreviewFrame({
   html,
   width,
@@ -174,8 +186,8 @@ export function PreviewFrame({
   /** Height override, for the shorter frame the campaign detail dialog has room for. */
   className?: string;
   /**
-   * For mail someone else sent (the email log): opening it must not fire its tracking pixels or
-   * send the admin's address to the hosts its images are on.
+   * For mail someone else sent (the email log): opening it must not fire its tracking pixels,
+   * send the admin's address to the hosts its images are on, or follow a tracked link.
    */
   blockRemote?: boolean;
 }) {
@@ -187,7 +199,7 @@ export function PreviewFrame({
     if (!frame) return;
 
     scrollTop.current = frame.contentDocument?.documentElement.scrollTop ?? 0;
-    frame.srcdoc = blockRemote ? NO_REMOTE_CONTENT + html : html;
+    frame.srcdoc = blockRemote ? withoutRemoteContent(html) : html;
   }, [html, blockRemote]);
 
   return (
