@@ -92,11 +92,11 @@ export async function sendTestEmail(input: unknown): Promise<ActionResult> {
     year: new Date().getFullYear(),
   });
 
-  let error: string | null = null;
+  let error: unknown = null;
   try {
     await sendEmail({ config, toEmail: to, toName: name, subject, html });
   } catch (sendError) {
-    error = describeSmtpError(sendError);
+    error = sendError ?? new Error("The send failed");
   }
 
   // Recorded in the email log but still not in `email_campaigns`: the log is every email that
@@ -112,7 +112,7 @@ export async function sendTestEmail(input: unknown): Promise<ActionResult> {
     error,
   });
 
-  return error === null ? ok : failed(error);
+  return error === null ? ok : failed(describeSmtpError(error));
 }
 
 async function resolveRecipients(

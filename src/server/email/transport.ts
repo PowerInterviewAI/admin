@@ -269,6 +269,22 @@ export function isTransientSmtpError(error: unknown): boolean {
   return typeof smtp?.code === "string" && TRANSIENT_ERROR_CODES.has(smtp.code);
 }
 
+const INTERRUPTION_CODES = new Set(["ETIMEDOUT", "ECONNRESET", "ESOCKET"]);
+
+/**
+ * Whether a failed send may still have been delivered: a timeout or a lost connection with no SMTP
+ * reply, outside the connection phase (nodemailer tags that phase `command: "CONN"`). The run's own
+ * attempt ceiling (`withTimeout` in the runner) is one, since it gives up on a send that may be
+ * past DATA. The email log records these as `unconfirmed`, the same as backend does, so the Failed
+ * tab does not invite a resend of a message that probably arrived.
+ */
+export function isUnconfirmedSmtpError(error: unknown): boolean {
+  const smtp = error as SmtpError & { command?: string };
+  if (typeof smtp?.responseCode === "number" && smtp.responseCode > 0) return false;
+  if (smtp?.command === "CONN") return false;
+  return typeof smtp?.code === "string" && INTERRUPTION_CODES.has(smtp.code);
+}
+
 /**
  * Turns a driver-level failure into something an admin can act on. The generic nodemailer message
  * for a bad Resend key is `Invalid login: 535 ...`, which does not say which of the four settings

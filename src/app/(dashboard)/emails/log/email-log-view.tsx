@@ -1,7 +1,7 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { DataTable } from "@/components/data-table";
 import { ExportButton } from "@/components/export-button";
@@ -89,32 +89,38 @@ export function EmailLogView({
     params,
   );
 
-  // The dialog opens on the row the table already has and fills in the body when it arrives.
+  // The dialog opens on the row the table already has and fills in the body when it arrives. Only
+  // the reply for the row opened last is applied: rows can be opened faster than bodies load, and
+  // an earlier, slower reply must neither replace the open row's body nor end its loading state.
   const [selected, setSelected] = useState<EmailLogRow | null>(null);
   const [detail, setDetail] = useState<EmailLog | null>(null);
   // Shown in the dialog in place of the body, with a retry: a toast alone would leave the dialog
   // on a skeleton that never resolves.
-  const [loadError, setLoadError] = useState<{ id: string; message: string } | null>(null);
-  const [isLoadingDetail, startLoadingDetail] = useTransition();
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const requestedId = useRef<string | null>(null);
 
-  const openLog = (row: EmailLogRow) => {
+  const openLog = async (row: EmailLogRow) => {
+    requestedId.current = row._id;
     setSelected(row);
     setDetail(null);
     setLoadError(null);
-    startLoadingDetail(async () => {
-      const result = await loadEmailLog(row._id);
-      if (!result.ok) {
-        setLoadError({ id: row._id, message: result.error });
-        return;
-      }
-      setDetail(result.data);
-    });
+    setIsLoadingDetail(true);
+
+    const result = await loadEmailLog(row._id);
+    if (requestedId.current !== row._id) return;
+
+    if (result.ok) setDetail(result.data);
+    else setLoadError(result.error);
+    setIsLoadingDetail(false);
   };
 
   const closeLog = () => {
+    requestedId.current = null;
     setSelected(null);
     setDetail(null);
     setLoadError(null);
+    setIsLoadingDetail(false);
   };
 
   const pagination = useMemo(
@@ -183,7 +189,7 @@ export function EmailLogView({
         columns={columns}
         data={page.items}
         getRowId={(row) => row._id}
-        onRowClick={openLog}
+        onRowClick={(row) => void openLog(row)}
         emptyTitle="No emails"
         emptyMessage="No emails match these filters."
         isPending={isPending}
@@ -196,10 +202,10 @@ export function EmailLogView({
       <EmailLogDialog
         log={selected}
         // A slow response for a row clicked earlier must not fill in the one open now.
-        detail={detail && selected && detail._id === selected._id ? detail : null}
+        detail={detail}
         isLoading={isLoadingDetail}
-        error={loadError && selected && loadError.id === selected._id ? loadError.message : null}
-        onRetry={() => selected && openLog(selected)}
+        error={loadError}
+        onRetry={() => selected && void openLog(selected)}
         onClose={closeLog}
       />
     </>

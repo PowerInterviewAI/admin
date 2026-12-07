@@ -6,7 +6,7 @@ import {
   type EmailLogStatus,
 } from "@/lib/schemas/email-log";
 import { COLLECTIONS, currentTimestampMs, getCollection, toObjectId } from "@/server/db";
-import type { EmailConfig } from "@/server/email/transport";
+import { type EmailConfig, describeSmtpError, isUnconfirmedSmtpError } from "@/server/email/transport";
 
 export interface EmailLogEntry {
   config: EmailConfig;
@@ -16,10 +16,17 @@ export interface EmailLogEntry {
   html: string;
   emailType: string;
   source: Exclude<EmailLogSource, "backend">;
-  /** `null` when SMTP accepted the message, otherwise why it did not. */
-  error: string | null;
+  /** `null` when SMTP accepted the message, otherwise the error the send failed with. */
+  error: unknown;
   campaignId?: string;
 }
+
+/**
+ * How long a send waits for its log row. The insert carries on past this, so an unreachable
+ * database does not hold a test send's spinner, or a campaign's next recipient, for the driver's
+ * 30s server-selection timeout.
+ */
+const RECORD_WAIT_MS = 2000;
 
 /**
  * Writes one `email_logs` row for a send this app made, in backend's row shape (see
@@ -31,9 +38,17 @@ export interface EmailLogEntry {
  * write failed would report the opposite of what the mail server did.
  */
 export async function recordEmail(entry: EmailLogEntry): Promise<void> {
-  const status: EmailLogStatus = entry.error === null ? "sent" : "failed";
+  const status: EmailLogStatus =
+    entry.error === null ? "sent" : isUnconfirmedSmtpError(entry.error) ? "unconfirmed" : "failed";
   const now = currentTimestampMs();
 
+  const write = insert(entry, status, now);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([write, new Promise<void>((resolve) => (timer = setTimeout(resolve, RECORD_WAIT_MS)))]);
+  clearTimeout(timer);
+}
+
+async function insert(entry: EmailLogEntry, status: EmailLogStatus, now: number): Promise<void> {
   try {
     await getCollection(COLLECTIONS.emailLogs).insertOne({
       from_email: entry.config.fromAddress,
@@ -46,7 +61,7 @@ export async function recordEmail(entry: EmailLogEntry): Promise<void> {
       content_length: entry.html.length,
       content_truncated: entry.html.length > EMAIL_LOG_CONTENT_MAX_CHARS,
       status,
-      error: entry.error,
+      error: entry.error === null ? null : describeSmtpError(entry.error),
       source: entry.source,
       campaign_id: entry.campaignId ? toObjectId(entry.campaignId) : null,
       created_at: now,
