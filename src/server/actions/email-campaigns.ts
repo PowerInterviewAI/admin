@@ -83,14 +83,21 @@ export async function sendTestEmail(input: unknown): Promise<ActionResult> {
   const { to, subject, body, template } = parsed.data;
   const name = greetingName(to.split("@")[0] ?? "there");
 
-  const html = renderEmailHtml({
-    appName: config.appName,
-    name,
-    subject,
-    body,
-    template,
-    year: new Date().getFullYear(),
-  });
+  let html: string;
+  try {
+    html = renderEmailHtml({
+      appName: config.appName,
+      name,
+      subject,
+      body,
+      template,
+      year: new Date().getFullYear(),
+    });
+  } catch (renderError) {
+    // Nothing left, so there is nothing to log; the admin still gets a message, not a digest.
+    console.error("Could not render the test email", renderError);
+    return failed("Could not render this email");
+  }
 
   let error: unknown = null;
   try {

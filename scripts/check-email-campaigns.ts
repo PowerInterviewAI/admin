@@ -209,7 +209,17 @@ async function main() {
         .sort({ created_at: 1, _id: 1 })
         .toArray()
     ).map((row) => `${String(row.to_email).split("@")[0]}:${row.status}:${row.source}`);
-  check("email log rows", await logRows(id), [
+  // The campaign reads completed before its last log insert has landed: the run settles those
+  // after `finish`, so wait for the count rather than read once.
+  const waitForLogRows = async (campaignId: string, count: number) => {
+    for (let tries = 0; tries < 50; tries += 1) {
+      const rows = await logRows(campaignId);
+      if (rows.length >= count) return rows;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return logRows(campaignId);
+  };
+  check("email log rows", await waitForLogRows(id, 4), [
     "ok:sent:campaign",
     "flaky:sent:campaign",
     "bounce:failed:campaign",
@@ -240,7 +250,7 @@ async function main() {
   ]);
   check("already-sent rows were not re-sent", [rcptAttempts.get("ok@t.test") ?? 0, rcptAttempts.get("flaky@t.test") ?? 0], [0, 0]);
   check("deliveries per address overall", emails.map((e) => delivered.get(e) ?? 0), [1, 1, 1, 1]);
-  check("email log adds a row per retried recipient", await logRows(id), [
+  check("email log adds a row per retried recipient", await waitForLogRows(id, 6), [
     "ok:sent:campaign",
     "flaky:sent:campaign",
     "bounce:failed:campaign",
