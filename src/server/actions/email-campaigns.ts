@@ -111,7 +111,6 @@ export async function sendTestEmail(input: unknown): Promise<ActionResult> {
   await recordEmail({
     config,
     toEmail: to,
-    // The name the message was addressed to, as in its To header.
     toName: name,
     subject,
     html,

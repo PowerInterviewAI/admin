@@ -1,22 +1,13 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useTransition,
-} from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
 import { FilterTabs } from "@/components/filter-tabs";
 import { FilterBar, FilterSelect } from "@/components/filters";
-import {
-  CAMPAIGN_POLL_INTERVAL_MS,
-  useLiveCampaigns,
-} from "@/hooks/use-live-campaigns";
+import { CAMPAIGN_POLL_INTERVAL_MS, useLiveCampaigns } from "@/hooks/use-live-campaigns";
 import { useListParams } from "@/hooks/use-list-params";
 import { usePoll } from "@/hooks/use-poll";
 import { formatDate, formatNumber } from "@/lib/format";
@@ -34,10 +25,7 @@ import {
   PAGE_SIZE,
   emailCampaignsSearchParamsSchema,
 } from "@/lib/search-params";
-import {
-  loadEmailCampaign,
-  retryEmailCampaign,
-} from "@/server/actions/email-campaigns";
+import { loadEmailCampaign, retryEmailCampaign } from "@/server/actions/email-campaigns";
 
 import { CampaignStatusBadge } from "../campaign-status-badge";
 import { CampaignDetailDialog } from "./campaign-detail-dialog";
@@ -107,46 +95,53 @@ export function CampaignsView({
   /** Opened with the page when a link named it (`?campaign=`), delivery log already loaded. */
   linkedCampaign: EmailCampaignRow | null;
 }) {
-  const { setParams, resetFilters, activeFilterCount, isPending } =
-    useListParams(emailCampaignsSearchParamsSchema, params);
+  const { setParams, resetFilters, activeFilterCount, isPending } = useListParams(
+    emailCampaignsSearchParamsSchema,
+    params,
+  );
 
   // Sending outlives the request that started it, so the rows this page was rendered with go stale
   // on their own. Anything still running keeps its counters current here.
-  const rows = useLiveCampaigns(page.items);
+  //
+  // A campaign opened by a link that is not on this page is tracked the same way, beside the table
+  // rather than in it, so its dialog follows the run exactly as an on-page row's does.
+  const linkedOffPage =
+    linkedCampaign !== null && !page.items.some((row) => row._id === linkedCampaign._id)
+      ? linkedCampaign
+      : null;
+  const tracked = useMemo(
+    () => (linkedOffPage ? [...page.items, linkedOffPage] : page.items),
+    [page.items, linkedOffPage],
+  );
+  const liveTracked = useLiveCampaigns(tracked);
+  const rows = useMemo(
+    () => (linkedOffPage ? liveTracked.slice(0, -1) : liveTracked),
+    [liveTracked, linkedOffPage],
+  );
+  const liveLinked = linkedOffPage ? (liveTracked.at(-1) ?? null) : null;
 
   // The dialog opens from the row the table already has and fills in the delivery log when it
   // arrives, rather than making the admin wait on a round trip before anything appears.
-  const [selected, setSelected] = useState<EmailCampaignRow | null>(
-    linkedCampaign,
-  );
+  const [selected, setSelected] = useState<EmailCampaignRow | null>(linkedCampaign);
   const [detail, setDetail] = useState<EmailCampaign | null>(linkedCampaign);
   const [isLoadingDetail, startLoadingDetail] = useTransition();
 
   // The click captures a snapshot, but the dialog renders the live row where there still is one,
   // so its badges move with the table's. The snapshot is the fallback for a row that left the page
   // underneath an open dialog.
-  //
-  // A campaign opened by a link may not be on this page at all. Then the freshest copy is the
-  // delivery log the dialog polls while the run is live, over the server's re-read of the linked
-  // campaign (`linkedCampaign`, which an action's refresh renews), over the snapshot.
   const selectedRow = useMemo(() => {
     if (!selected) return null;
-    const onPage = rows.find((row) => row._id === selected._id);
-    if (onPage) return onPage;
-    const base =
-      linkedCampaign?._id === selected._id ? linkedCampaign : selected;
-    return detail?._id === selected._id
-      ? { ...base, ...detail, interrupted: base.interrupted }
-      : base;
-  }, [rows, selected, linkedCampaign, detail]);
+    const live =
+      rows.find((row) => row._id === selected._id) ??
+      (liveLinked?._id === selected._id ? liveLinked : null);
+    return live ?? selected;
+  }, [rows, liveLinked, selected]);
 
   // A link to a campaign that is gone opens nothing; say so, and drop the dead param.
   const linkMissed = params.campaign !== undefined && linkedCampaign === null;
   useEffect(() => {
     if (!linkMissed) return;
-    toast.error("That campaign no longer exists", {
-      id: "linked-campaign-missing",
-    });
+    toast.error("That campaign no longer exists", { id: "linked-campaign-missing" });
     setParams({ campaign: undefined }, { replace: true });
   }, [linkMissed, setParams]);
 
@@ -191,9 +186,7 @@ export function CampaignsView({
       return false;
     }
     const count = result.data.total - result.data.sent_count;
-    toast.success(
-      `Retrying ${formatNumber(count)} ${count === 1 ? "recipient" : "recipients"}`,
-    );
+    toast.success(`Retrying ${formatNumber(count)} ${count === 1 ? "recipient" : "recipients"}`);
     const reloaded = await loadEmailCampaign(id);
     if (reloaded.ok) setDetail(reloaded.data);
     return true;
@@ -220,10 +213,7 @@ export function CampaignsView({
       sortBy: params.sort_by,
       sortDir: params.sort_dir,
       onSortChange: (sortBy: string, sortDir: "asc" | "desc") =>
-        setParams({
-          sort_by: sortBy as EmailCampaignsSearchParams["sort_by"],
-          sort_dir: sortDir,
-        }),
+        setParams({ sort_by: sortBy as EmailCampaignsSearchParams["sort_by"], sort_dir: sortDir }),
     }),
     [params.sort_by, params.sort_dir, setParams],
   );

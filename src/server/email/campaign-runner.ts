@@ -4,13 +4,7 @@ import { randomUUID } from "node:crypto";
 
 import type { EmailCampaignControl, EmailMessage } from "@/lib/schemas/email";
 import { renderEmailHtml } from "@/lib/email/template";
-import {
-  COLLECTIONS,
-  type Document,
-  currentTimestampMs,
-  getCollection,
-  toObjectId,
-} from "@/server/db";
+import { COLLECTIONS, type Document, currentTimestampMs, getCollection, toObjectId } from "@/server/db";
 import { recordEmail } from "@/server/email/email-log";
 import {
   type EmailConfig,
@@ -118,10 +112,7 @@ class ControlRequested extends Error {
   }
 }
 
-export function startCampaign({
-  schedule = detach,
-  ...args
-}: RunCampaignArgs): void {
+export function startCampaign({ schedule = detach, ...args }: RunCampaignArgs): void {
   // Nothing awaits this, so an unhandled rejection here would take down the process rather than
   // fail the campaign. `runCampaign` already catches per recipient; this is the last resort.
   //
@@ -132,39 +123,26 @@ export function startCampaign({
     runCampaign(args, logWrites)
       .catch(async (error: unknown) => {
         if (error instanceof SupersededRun) {
-          console.warn(
-            `Campaign ${args.campaignId}: run ${args.runId} was superseded by a retry`,
-          );
+          console.warn(`Campaign ${args.campaignId}: run ${args.runId} was superseded by a retry`);
           return;
         }
-        console.error(
-          `Campaign ${args.campaignId} stopped unexpectedly`,
-          error,
-        );
-        await finish(
-          args.campaignId,
-          args.runId,
-          "failed",
-          describeSmtpError(error),
-        );
+        console.error(`Campaign ${args.campaignId} stopped unexpectedly`, error);
+        await finish(args.campaignId, args.runId, "failed", describeSmtpError(error));
       })
       .finally(() => Promise.allSettled(logWrites)),
   );
 }
 
-async function runCampaign(
-  {
-    campaignId,
-    message,
-    targets,
-    config,
-    initialSent,
-    initialFailed,
-    runId,
-    attemptTimeoutMs = SEND_ATTEMPT_TIMEOUT_MS,
-  }: Omit<RunCampaignArgs, "schedule">,
-  logWrites: Promise<void>[],
-): Promise<void> {
+async function runCampaign({
+  campaignId,
+  message,
+  targets,
+  config,
+  initialSent,
+  initialFailed,
+  runId,
+  attemptTimeoutMs = SEND_ATTEMPT_TIMEOUT_MS,
+}: Omit<RunCampaignArgs, "schedule">, logWrites: Promise<void>[]): Promise<void> {
   const collection = getCollection(COLLECTIONS.emailCampaigns);
   const owned = { _id: toObjectId(campaignId), run_id: runId };
 
@@ -301,9 +279,7 @@ async function runCampaign(
   }
 }
 
-type SendOutcome =
-  | { ok: true; attempts: number }
-  | { ok: false; attempts: number; error: unknown };
+type SendOutcome = { ok: true; attempts: number } | { ok: false; attempts: number; error: unknown };
 
 /**
  * Retries only what `isTransientSmtpError` says could succeed on a second try. A 5xx rejection or
@@ -323,18 +299,12 @@ async function sendWithRetry(
 ): Promise<SendOutcome> {
   for (let attempt = 1; ; attempt += 1) {
     if (attempt > 1) {
-      await sleep(
-        RETRY_BACKOFF_MS[attempt - 2] ??
-          RETRY_BACKOFF_MS[RETRY_BACKOFF_MS.length - 1],
-      );
+      await sleep(RETRY_BACKOFF_MS[attempt - 2] ?? RETRY_BACKOFF_MS[RETRY_BACKOFF_MS.length - 1]);
     }
     // A failed heartbeat write is not worth failing the recipient over. Being superseded, or asked
     // to pause or stop, must end the run before it sends again.
     await heartbeat().catch((heartbeatError: unknown) => {
-      if (
-        heartbeatError instanceof SupersededRun ||
-        heartbeatError instanceof ControlRequested
-      ) {
+      if (heartbeatError instanceof SupersededRun || heartbeatError instanceof ControlRequested) {
         throw heartbeatError;
       }
     });
@@ -354,19 +324,12 @@ async function sendWithRetry(
  * `describeSmtpError` words as a timeout. The cached transporter is dropped too: its one pooled
  * connection is the stuck one, and the next attempt would otherwise queue behind it.
  */
-async function withTimeout(
-  sending: Promise<void>,
-  timeoutMs: number,
-): Promise<void> {
+async function withTimeout(sending: Promise<void>, timeoutMs: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       resetTransporter();
-      reject(
-        Object.assign(new Error(`SMTP send timed out after ${timeoutMs}ms`), {
-          code: "ETIMEDOUT",
-        }),
-      );
+      reject(Object.assign(new Error(`SMTP send timed out after ${timeoutMs}ms`), { code: "ETIMEDOUT" }));
     }, timeoutMs);
   });
   try {
