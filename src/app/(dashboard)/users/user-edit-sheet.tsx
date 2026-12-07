@@ -366,8 +366,9 @@ function UserEditForm({ user, onClose }: { user: UserRow; onClose: () => void })
                 {...register("credits", { valueAsNumber: true })}
               />
               <FieldDescription>
-                The free hour (600 credits), spent at 10 a minute only while the user has no
-                subscription. At zero a free user&apos;s session stops.
+                Free interview time: new accounts start with 300 credits (30 minutes; older ones
+                got 600), spent at 10 a minute only while the user has no subscription. At zero a
+                free user&apos;s session stops.
               </FieldDescription>
               <FieldError errors={[errors.credits]} />
             </Field>
