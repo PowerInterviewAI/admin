@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 
 import { type ActionResult, failed, ok } from "@/lib/action-result";
+import { canonicalEmail } from "@/lib/canonical-email";
 import { type User, userPasswordSchema, userPatchSchema, userSchema } from "@/lib/schemas/user";
 import { denyUnless } from "@/server/auth/guard";
 import { COLLECTIONS, toObjectId } from "@/server/db";
@@ -83,6 +84,8 @@ export async function updateUser(
       ...fields
     } = parsed.data;
     const patch: Record<string, unknown> = { ...fields };
+    // Kept in step with `email`: the backend's signup duplicate check reads it.
+    patch.email_canonical = canonicalEmail(fields.email);
     if (nextRole !== undefined) patch.role = nextRole;
     if (nextCredits !== undefined) patch.credits = nextCredits;
     if (nextExpiresAt !== undefined) patch.subscription_expires_at = nextExpiresAt;
