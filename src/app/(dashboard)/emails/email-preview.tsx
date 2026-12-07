@@ -157,15 +157,27 @@ function ViewportButton({
  * restore. `allow-scripts` is deliberately withheld, so the raw author-written campaign body
  * cannot execute anything.
  */
+/**
+ * Blocks every remote fetch in a previewed email. Put first in the srcdoc, the parser places it
+ * in the head before the body's images are reached.
+ */
+const NO_REMOTE_CONTENT = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">`;
+
 export function PreviewFrame({
   html,
   width,
   className,
+  blockRemote = false,
 }: {
   html: string;
   width: number;
   /** Height override, for the shorter frame the campaign detail dialog has room for. */
   className?: string;
+  /**
+   * For mail someone else sent (the email log): opening it must not fire its tracking pixels or
+   * send the admin's address to the hosts its images are on.
+   */
+  blockRemote?: boolean;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const scrollTop = useRef(0);
@@ -175,8 +187,8 @@ export function PreviewFrame({
     if (!frame) return;
 
     scrollTop.current = frame.contentDocument?.documentElement.scrollTop ?? 0;
-    frame.srcdoc = html;
-  }, [html]);
+    frame.srcdoc = blockRemote ? NO_REMOTE_CONTENT + html : html;
+  }, [html, blockRemote]);
 
   return (
     <iframe

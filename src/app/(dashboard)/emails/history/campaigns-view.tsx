@@ -1,7 +1,7 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
@@ -133,7 +133,10 @@ export function CampaignsView({
   // arrives, rather than making the admin wait on a round trip before anything appears.
   const [selected, setSelected] = useState<EmailCampaignRow | null>(linkedCampaign);
   const [detail, setDetail] = useState<EmailCampaign | null>(null);
-  const [isLoadingDetail, startLoadingDetail] = useTransition();
+  // Which campaign's delivery log is loading, not a shared pending flag: a slow load for a campaign
+  // the admin has left must not hold a skeleton over the one open now.
+  const [loadingId, setLoadingId] = useState<string | null>(null);
+  const isLoadingDetail = selected !== null && loadingId === selected._id;
 
   // The click captures a snapshot, but the dialog renders the live row where there still is one,
   // so its badges move with the table's. The snapshot is the fallback for a row that left the page
@@ -176,11 +179,21 @@ export function CampaignsView({
   const loadDetail = useCallback(
     (id: string) => {
       setDetailError(null);
-      startLoadingDetail(async () => {
-        const result = await loadEmailCampaign(id);
-        if (result.ok) applyDetail(result.data);
-        else if (openId.current === id) setDetailError(result.error);
-      });
+      setLoadingId(id);
+      void (async () => {
+        let error: string | null = null;
+        try {
+          const result = await loadEmailCampaign(id);
+          if (result.ok) applyDetail(result.data);
+          else error = result.error;
+        } catch {
+          // The action call itself rejects when the request never completes (offline, or a
+          // deploy changed the action's id).
+          error = "Could not reach the server to load the delivery log";
+        }
+        if (error && openId.current === id) setDetailError(error);
+        setLoadingId((current) => (current === id ? null : current));
+      })();
     },
     [applyDetail],
   );
@@ -210,13 +223,14 @@ export function CampaignsView({
   };
 
   // The counters come from the table's poll, but the per-recipient list does not: it lives in the
-  // campaign document, which is the one read here. Reloaded outside `startLoadingDetail` so a
+  // campaign document, which is the one read here. Reloaded without `loadingId` so a
   // refresh swaps the rows in place instead of replacing the open list with a skeleton, and only
   // while the run is live - this is the app's one read that pulls a whole delivery log.
   const reloadDetail = useCallback(async () => {
     if (!selectedRow) return;
-    const result = await loadEmailCampaign(selectedRow._id);
-    if (result.ok) applyDetail(result.data);
+    // A poll that cannot reach the server tries again on its next tick.
+    const result = await loadEmailCampaign(selectedRow._id).catch(() => null);
+    if (result?.ok) applyDetail(result.data);
   }, [selectedRow, applyDetail]);
 
   // The action's own `refresh()` brings the row back as live, which is what restarts both the
@@ -231,8 +245,9 @@ export function CampaignsView({
     }
     const count = result.data.total - result.data.sent_count;
     toast.success(`Retrying ${formatNumber(count)} ${count === 1 ? "recipient" : "recipients"}`);
-    const reloaded = await loadEmailCampaign(id);
-    if (reloaded.ok) applyDetail(reloaded.data);
+    // The poll the retry restarts reloads it if this cannot.
+    const reloaded = await loadEmailCampaign(id).catch(() => null);
+    if (reloaded?.ok) applyDetail(reloaded.data);
     return true;
   };
 

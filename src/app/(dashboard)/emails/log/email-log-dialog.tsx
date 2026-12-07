@@ -172,8 +172,11 @@ function EmailBody({ detail, isLoading }: { detail: EmailLog | null; isLoading: 
         <div className="flex justify-center overflow-x-auto rounded-lg border bg-muted/40 p-3">
           {/* The stored document, exactly as it left. Scripts stay off in the frame, so a body that
               carries one cannot run it here. */}
-          <PreviewFrame html={detail.content} width={640} className="h-96" />
+          <PreviewFrame html={detail.content} width={640} className="h-96" blockRemote />
         </div>
+        <p className="pt-2 text-xs text-muted-foreground">
+          Remote images are not loaded, so opening this does not count as the recipient reading it.
+        </p>
       </TabsContent>
 
       <TabsContent value="content" className="pt-3">
