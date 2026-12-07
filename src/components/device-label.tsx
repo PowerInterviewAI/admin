@@ -1,4 +1,4 @@
-import { parseDevice } from "@/lib/device";
+import { deviceLabel } from "@/lib/device";
 
 /**
  * A request's device as the OS, architecture and app version ("Windows x64 · v1.10.8"), with the
@@ -12,7 +12,7 @@ export function DeviceLabel({
   if (!userAgent) return <span className="text-muted-foreground">-</span>;
   return (
     <span className="whitespace-nowrap text-sm" title={userAgent}>
-      {parseDevice(userAgent).label}
+      {deviceLabel(userAgent)}
     </span>
   );
 }

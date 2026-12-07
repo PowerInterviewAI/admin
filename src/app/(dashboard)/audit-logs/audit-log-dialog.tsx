@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { parseDevice } from "@/lib/device";
+import { deviceLabel } from "@/lib/device";
 import { formatDate, titleCase } from "@/lib/format";
 import type { AuditLog } from "@/lib/schemas/audit-log";
 
@@ -36,10 +36,7 @@ export function AuditLogDialog({
               <DetailRow label="IP address" value={log.ip_address ?? "—"} />
             </div>
             {log.user_agent && (
-              <DetailRow
-                label="Device"
-                value={parseDevice(log.user_agent).label}
-              />
+              <DetailRow label="Device" value={deviceLabel(log.user_agent)} />
             )}
             {log.user_agent && (
               <DetailRow label="User agent" value={log.user_agent} />

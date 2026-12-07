@@ -1,10 +1,15 @@
-export type DeviceOs = "Windows" | "macOS" | "Linux";
+export type DeviceOs = "Windows" | "macOS" | "Linux" | "iOS" | "Android";
+
+/** What sent the request: the app naming its version, the app from before it did, or a browser. */
+export type DeviceSource = "app" | "older-app" | "browser" | "unknown";
 
 export interface ParsedDevice {
   os: DeviceOs | null;
   arch: string | null;
   version: string | null;
   osRelease: string | null;
+  source: DeviceSource;
+  /** The one way the admin names a device, on every page and in every export. */
   label: string;
 }
 
@@ -14,29 +19,47 @@ const PLATFORMS: Record<string, DeviceOs> = {
   linux: "Linux",
 };
 
-const APP_UA = /^PowerInterviewAI\/(\S+) \(([^;]+); ([^;]+); ([^)]+)\)/;
+/**
+ * The client's token, `PowerInterviewAI/<version> (<platform>; <arch>; <os release>)`. Its main
+ * process sends it alone; its renderer appends it to Chromium's user agent, because the ASR
+ * sockets it opens cannot set a header. So it is looked for anywhere in the string.
+ */
+const APP_TOKEN = /PowerInterviewAI\/(\S+) \(([^;]+); ([^;]+); ([^)]+)\)/;
 
-function label(
+const SOURCE_NOTES: Record<Exclude<DeviceSource, "app">, string> = {
+  // An app from before it sent its token on every socket: Chromium's user agent with Electron's
+  // version in it, which is not the app's.
+  "older-app": "older app",
+  browser: "browser",
+  unknown: "",
+};
+
+/**
+ * `macOS arm64 v1.10.7` for the app; a request that names no app version says what it was
+ * instead (`Windows x64 (browser)`), so it is never passed off as an app session.
+ */
+function labelOf(
   os: DeviceOs | null,
   arch: string | null,
   version: string | null,
-  kind: "app" | "old-app" | "browser" | null = "app",
+  source: DeviceSource,
 ): string {
   const head = [os, arch].filter(Boolean).join(" ");
-  if (kind === "browser") return head ? `${head} · browser` : "Browser";
-  if (kind === "old-app")
-    return head ? `${head} · app, version unknown` : "App, version unknown";
-  if (!head) return "Unknown device";
-  return version ? `${head} · v${version}` : head;
+  if (source === "app") {
+    const parts = [head, version ? `v${version}` : null].filter(Boolean);
+    return parts.length > 0 ? parts.join(" ") : "Unknown device";
+  }
+  const note = SOURCE_NOTES[source];
+  if (!head)
+    return note ? note[0].toUpperCase() + note.slice(1) : "Unknown device";
+  return note ? `${head} (${note})` : head;
 }
 
-/**
- * The client sends `PowerInterviewAI/<version> (<platform>; <arch>; <os release>)`. The renderer's
- * ASR socket sends Chromium's own UA, which backend writes over the session's until the next ping,
- * so that shape still yields the OS. Its Electron version is not the app version and is dropped.
- */
-export function parseDevice(userAgent: string): ParsedDevice {
-  const app = APP_UA.exec(userAgent);
+export function parseDevice(
+  userAgent: string | null | undefined,
+): ParsedDevice {
+  const ua = userAgent ?? "";
+  const app = APP_TOKEN.exec(ua);
   if (app) {
     const [, version, platform, arch, osRelease] = app;
     const os = PLATFORMS[platform.trim()] ?? null;
@@ -46,32 +69,39 @@ export function parseDevice(userAgent: string): ParsedDevice {
       arch: archName,
       version,
       osRelease: osRelease.trim(),
-      label: label(os, archName, version),
+      source: "app",
+      label: labelOf(os, archName, version, "app"),
     };
   }
 
   let os: DeviceOs | null = null;
-  if (/Windows NT/.test(userAgent)) os = "Windows";
-  else if (/Macintosh|Mac OS X/.test(userAgent)) os = "macOS";
-  else if (/Linux/.test(userAgent)) os = "Linux";
+  // Phones first: an iPhone's user agent says "like Mac OS X" and Android's says "Linux".
+  if (/iPhone|iPad|iPod/.test(ua)) os = "iOS";
+  else if (/Android/.test(ua)) os = "Android";
+  else if (/Windows NT/.test(ua)) os = "Windows";
+  else if (/Macintosh|Mac OS X/.test(ua)) os = "macOS";
+  else if (/Linux/.test(ua)) os = "Linux";
 
   let arch: string | null = null;
-  if (/\b(Win64|x64|x86_64)\b/.test(userAgent)) arch = "x64";
-  else if (/\b(arm64|aarch64)\b/i.test(userAgent)) arch = "arm64";
+  if (/\b(Win64|x64|x86_64)\b/.test(ua)) arch = "x64";
+  else if (/\b(arm64|aarch64)\b/i.test(ua)) arch = "arm64";
 
-  // A browser string names no app version, so it is labelled as what it is rather than passed
-  // off as an app session. `Electron/` is the app itself from before it sent its own user agent
-  // on every socket; anything else is the website.
-  const kind = /Electron\//.test(userAgent)
-    ? "old-app"
-    : /Mozilla\//.test(userAgent)
+  const source: DeviceSource = /Electron\//.test(ua)
+    ? "older-app"
+    : /Mozilla\//.test(ua)
       ? "browser"
-      : null;
+      : "unknown";
   return {
     os,
     arch,
     version: null,
     osRelease: null,
-    label: label(os, arch, null, kind),
+    source,
+    label: labelOf(os, arch, null, source),
   };
+}
+
+/** The label alone, for a cell or an export column; empty input reads as an empty string. */
+export function deviceLabel(userAgent: string | null | undefined): string {
+  return userAgent ? parseDevice(userAgent).label : "";
 }

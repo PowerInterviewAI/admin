@@ -16,13 +16,19 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { UserCell } from "@/components/user-cell";
 import { useListParams } from "@/hooks/use-list-params";
-import { parseDevice } from "@/lib/device";
+import { deviceLabel } from "@/lib/device";
 import { formatDate, titleCase } from "@/lib/format";
 import { SESSIONS_TABS, type ListTabCounts } from "@/lib/list-tabs";
 import type { Page } from "@/lib/schemas/common";
 import type { SessionRow } from "@/lib/schemas/session";
-import { type SessionsSearchParams, sessionsSearchParamsSchema } from "@/lib/search-params";
-import { SESSION_ACTIVITIES, SESSION_ACTIVITY_LABELS } from "@/lib/session-activity";
+import {
+  type SessionsSearchParams,
+  sessionsSearchParamsSchema,
+} from "@/lib/search-params";
+import {
+  SESSION_ACTIVITIES,
+  SESSION_ACTIVITY_LABELS,
+} from "@/lib/session-activity";
 import { exportSessionsCsv } from "@/server/actions/exports";
 
 import { RevokeSessionButton } from "./revoke-session-button";
@@ -31,14 +37,21 @@ const columns: ColumnDef<SessionRow, unknown>[] = [
   {
     accessorKey: "user_id",
     header: "User",
-    cell: ({ row }) => <UserCell user={row.original.user} userId={row.original.user_id} />,
+    cell: ({ row }) => (
+      <UserCell user={row.original.user} userId={row.original.user_id} />
+    ),
   },
   {
     accessorKey: "device_info",
     header: "Device",
     cell: ({ row }) => (
-      <div className="flex flex-col" title={row.original.device_info.user_agent || undefined}>
-        <span className="text-sm">{parseDevice(row.original.device_info.user_agent).label}</span>
+      <div
+        className="flex flex-col"
+        title={row.original.device_info.user_agent || undefined}
+      >
+        <span className="text-sm">
+          {deviceLabel(row.original.device_info.user_agent) || "Unknown device"}
+        </span>
         <span className="text-xs text-muted-foreground">
           {row.original.device_info.ip_address || "—"}
         </span>
@@ -49,7 +62,9 @@ const columns: ColumnDef<SessionRow, unknown>[] = [
     id: "activity",
     header: "Activity",
     cell: ({ row }) => (
-      <Badge variant={row.original.activity === "active" ? "secondary" : "outline"}>
+      <Badge
+        variant={row.original.activity === "active" ? "secondary" : "outline"}
+      >
         {titleCase(row.original.activity)}
       </Badge>
     ),
@@ -82,10 +97,8 @@ export function SessionsView({
   page: Page<SessionRow>;
   tabCounts: ListTabCounts;
 }) {
-  const { setParams, resetFilters, activeFilterCount, isPending } = useListParams(
-    sessionsSearchParamsSchema,
-    params,
-  );
+  const { setParams, resetFilters, activeFilterCount, isPending } =
+    useListParams(sessionsSearchParamsSchema, params);
 
   const pagination = useMemo(
     () => ({
@@ -103,7 +116,10 @@ export function SessionsView({
       sortBy: params.sort_by,
       sortDir: params.sort_dir,
       onSortChange: (sortBy: string, sortDir: "asc" | "desc") =>
-        setParams({ sort_by: sortBy as SessionsSearchParams["sort_by"], sort_dir: sortDir }),
+        setParams({
+          sort_by: sortBy as SessionsSearchParams["sort_by"],
+          sort_dir: sortDir,
+        }),
     }),
     [params.sort_by, params.sort_dir, setParams],
   );

@@ -18,8 +18,14 @@ import { LiveDot } from "@/components/live-dot";
 import { LinkPending } from "@/components/navigation-progress";
 import { Badge } from "@/components/ui/badge";
 import { useListParams } from "@/hooks/use-list-params";
-import { parseDevice } from "@/lib/device";
-import { formatDate, formatNumber, formatUtc, planLabel, titleCase } from "@/lib/format";
+import { deviceLabel } from "@/lib/device";
+import {
+  formatDate,
+  formatNumber,
+  formatUtc,
+  planLabel,
+  titleCase,
+} from "@/lib/format";
 import { USERS_TABS, type ListTabCounts } from "@/lib/list-tabs";
 import type { Page } from "@/lib/schemas/common";
 import {
@@ -38,7 +44,10 @@ import { exportUsersCsv } from "@/server/actions/exports";
 
 import { UserEditSheet } from "./user-edit-sheet";
 
-const ROLE_BADGE_VARIANT: Record<UserRole, "default" | "secondary" | "outline"> = {
+const ROLE_BADGE_VARIANT: Record<
+  UserRole,
+  "default" | "secondary" | "outline"
+> = {
   admin: "default",
   user: "secondary",
   trial_user: "outline",
@@ -46,7 +55,9 @@ const ROLE_BADGE_VARIANT: Record<UserRole, "default" | "secondary" | "outline"> 
 
 /** The product's activation signal: an account with a name or a CV has been set up for a session. */
 function isConfigured(user: UserRow): boolean {
-  return !!(user.interview_config?.full_name || user.interview_config?.profile_data);
+  return !!(
+    user.interview_config?.full_name || user.interview_config?.profile_data
+  );
 }
 
 /** Online, and what the account is doing in the app. Empty when no app is signed in. */
@@ -97,7 +108,7 @@ function DeviceLines({ devices }: { devices: UserPresence["devices"] }) {
       title={device.user_agent || undefined}
       className="text-xs text-muted-foreground"
     >
-      {parseDevice(device.user_agent).label}
+      {deviceLabel(device.user_agent) || "Unknown device"}
     </span>
   ));
 }
@@ -110,10 +121,13 @@ function SubscriptionCell({ user }: { user: UserRow }) {
   return (
     <div className="flex flex-col items-start gap-0.5">
       <Badge variant={user.subscribed ? "secondary" : "outline"}>
-        {user.subscribed ? planLabel(user.subscription_plan ?? "subscribed") : "Expired"}
+        {user.subscribed
+          ? planLabel(user.subscription_plan ?? "subscribed")
+          : "Expired"}
       </Badge>
       <span className="text-xs text-muted-foreground">
-        {user.subscribed ? "until" : "ended"} {formatUtc(user.subscription_expires_at)}
+        {user.subscribed ? "until" : "ended"}{" "}
+        {formatUtc(user.subscription_expires_at)}
       </span>
     </div>
   );
@@ -127,7 +141,9 @@ const columns: ColumnDef<UserRow, unknown>[] = [
     cell: ({ row }) => (
       <div className="flex flex-col">
         <span className="font-medium">{row.original.username}</span>
-        <span className="text-xs text-muted-foreground">{row.original.email}</span>
+        <span className="text-xs text-muted-foreground">
+          {row.original.email}
+        </span>
       </div>
     ),
   },
@@ -146,14 +162,18 @@ const columns: ColumnDef<UserRow, unknown>[] = [
     accessorKey: "role",
     header: "Role",
     cell: ({ row }) => (
-      <Badge variant={ROLE_BADGE_VARIANT[row.original.role]}>{titleCase(row.original.role)}</Badge>
+      <Badge variant={ROLE_BADGE_VARIANT[row.original.role]}>
+        {titleCase(row.original.role)}
+      </Badge>
     ),
   },
   {
     accessorKey: "status",
     header: "Status",
     cell: ({ row }) => (
-      <Badge variant={row.original.status === "active" ? "secondary" : "outline"}>
+      <Badge
+        variant={row.original.status === "active" ? "secondary" : "outline"}
+      >
         {titleCase(row.original.status)}
       </Badge>
     ),
@@ -216,15 +236,15 @@ export function UsersView({
   page: Page<UserRow>;
   tabCounts: ListTabCounts;
 }) {
-  const { setParams, resetFilters, activeFilterCount, isPending } = useListParams(
-    usersSearchParamsSchema,
-    params,
-  );
+  const { setParams, resetFilters, activeFilterCount, isPending } =
+    useListParams(usersSearchParamsSchema, params);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // Derived from the current page rather than held in state, so a row edited through the sheet
   // shows its new values as soon as the action refreshes the server render.
-  const selected = selectedId ? (page.items.find((user) => user._id === selectedId) ?? null) : null;
+  const selected = selectedId
+    ? (page.items.find((user) => user._id === selectedId) ?? null)
+    : null;
 
   const pagination = useMemo(
     () => ({
@@ -242,7 +262,10 @@ export function UsersView({
       sortBy: params.sort_by,
       sortDir: params.sort_dir,
       onSortChange: (sortBy: string, sortDir: "asc" | "desc") =>
-        setParams({ sort_by: sortBy as UsersSearchParams["sort_by"], sort_dir: sortDir }),
+        setParams({
+          sort_by: sortBy as UsersSearchParams["sort_by"],
+          sort_dir: sortDir,
+        }),
     }),
     [params.sort_by, params.sort_dir, setParams],
   );
@@ -295,7 +318,9 @@ export function UsersView({
           value={params.subscribed}
           options={YES_NO_OPTIONS}
           onChange={(subscribed) => setParams({ subscribed })}
-          formatOption={(value) => (value === "yes" ? "Subscribed" : "Not subscribed")}
+          formatOption={(value) =>
+            value === "yes" ? "Subscribed" : "Not subscribed"
+          }
           className="w-40"
         />
         <FilterSelect
@@ -311,7 +336,9 @@ export function UsersView({
           label="Free credits"
           min={params.min_credits}
           max={params.max_credits}
-          onChange={({ min, max }) => setParams({ min_credits: min, max_credits: max })}
+          onChange={({ min, max }) =>
+            setParams({ min_credits: min, max_credits: max })
+          }
         />
         <DateRangeFilter
           fromLabel="Joined from"

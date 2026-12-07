@@ -2,6 +2,7 @@
 
 import { type ActionData, failed, succeeded } from "@/lib/action-result";
 import { type CsvValue, csvFilename, toCsv } from "@/lib/csv";
+import { deviceLabel } from "@/lib/device";
 import {
   auditLogsSearchParamsSchema,
   interviewsSearchParamsSchema,
@@ -51,10 +52,16 @@ function csvDate(ms: number | null | undefined): string {
 }
 
 function describe(error: unknown, what: string): { ok: false; error: string } {
-  return failed(error instanceof AppError ? error.message : `Could not export ${what}`);
+  return failed(
+    error instanceof AppError ? error.message : `Could not export ${what}`,
+  );
 }
 
-function build(prefix: string, headers: string[], rows: CsvValue[][]): CsvExport {
+function build(
+  prefix: string,
+  headers: string[],
+  rows: CsvValue[][],
+): CsvExport {
   return {
     filename: csvFilename(prefix),
     csv: toCsv(headers, rows),
@@ -63,7 +70,9 @@ function build(prefix: string, headers: string[], rows: CsvValue[][]): CsvExport
   };
 }
 
-export async function exportUsersCsv(input: unknown): Promise<ActionData<CsvExport>> {
+export async function exportUsersCsv(
+  input: unknown,
+): Promise<ActionData<CsvExport>> {
   const denied = await denyUnless("users:read");
   if (denied) return denied;
 
@@ -72,7 +81,10 @@ export async function exportUsersCsv(input: unknown): Promise<ActionData<CsvExpo
 
   try {
     const live = await getLiveState();
-    const page = await listUsers({ ...params.data, page: 1, per_page: EXPORT_LIMIT }, live);
+    const page = await listUsers(
+      { ...params.data, page: 1, per_page: EXPORT_LIMIT },
+      live,
+    );
     return succeeded(
       build(
         "users",
@@ -119,7 +131,9 @@ export async function exportUsersCsv(input: unknown): Promise<ActionData<CsvExpo
   }
 }
 
-export async function exportPaymentsCsv(input: unknown): Promise<ActionData<CsvExport>> {
+export async function exportPaymentsCsv(
+  input: unknown,
+): Promise<ActionData<CsvExport>> {
   const denied = await denyUnless("payments:read");
   if (denied) return denied;
 
@@ -127,7 +141,11 @@ export async function exportPaymentsCsv(input: unknown): Promise<ActionData<CsvE
   if (!params.success) return failed("Those filters are not valid");
 
   try {
-    const page = await listPayments({ ...params.data, page: 1, per_page: EXPORT_LIMIT });
+    const page = await listPayments({
+      ...params.data,
+      page: 1,
+      per_page: EXPORT_LIMIT,
+    });
     return succeeded(
       build(
         "payments",
@@ -174,7 +192,9 @@ export async function exportPaymentsCsv(input: unknown): Promise<ActionData<CsvE
   }
 }
 
-export async function exportInterviewsCsv(input: unknown): Promise<ActionData<CsvExport>> {
+export async function exportInterviewsCsv(
+  input: unknown,
+): Promise<ActionData<CsvExport>> {
   const denied = await denyUnless("interviews:read");
   if (denied) return denied;
 
@@ -183,7 +203,10 @@ export async function exportInterviewsCsv(input: unknown): Promise<ActionData<Cs
 
   try {
     const live = await getLiveState();
-    const page = await listInterviews({ ...params.data, page: 1, per_page: EXPORT_LIMIT }, live);
+    const page = await listInterviews(
+      { ...params.data, page: 1, per_page: EXPORT_LIMIT },
+      live,
+    );
     return succeeded(
       build(
         "interviews",
@@ -201,11 +224,14 @@ export async function exportInterviewsCsv(input: unknown): Promise<ActionData<Cs
           // Appended, not placed by topic: a sheet that reads this export by position keeps working.
           "IP",
           "User agent",
+          "Device",
         ],
         page.items.map((interview) => [
           csvDate(interview.started_at),
           csvDate(interview.ended_at),
-          interview.duration_ms === null ? "" : Math.round(interview.duration_ms / 1000),
+          interview.duration_ms === null
+            ? ""
+            : Math.round(interview.duration_ms / 1000),
           interview.kind,
           interview.state,
           interview.user?.username ?? "",
@@ -215,6 +241,7 @@ export async function exportInterviewsCsv(input: unknown): Promise<ActionData<Cs
           interview.user_id,
           interview.ip_address ?? "",
           interview.user_agent ?? "",
+          deviceLabel(interview.user_agent),
         ]),
       ),
     );
@@ -223,7 +250,9 @@ export async function exportInterviewsCsv(input: unknown): Promise<ActionData<Cs
   }
 }
 
-export async function exportSessionsCsv(input: unknown): Promise<ActionData<CsvExport>> {
+export async function exportSessionsCsv(
+  input: unknown,
+): Promise<ActionData<CsvExport>> {
   // The page's own permission, not a looser one: this file is exactly the rows a guest is refused
   // on screen.
   const denied = await denyUnless("sessions:read");
@@ -233,11 +262,26 @@ export async function exportSessionsCsv(input: unknown): Promise<ActionData<CsvE
   if (!params.success) return failed("Those filters are not valid");
 
   try {
-    const page = await listSessions({ ...params.data, page: 1, per_page: EXPORT_LIMIT });
+    const page = await listSessions({
+      ...params.data,
+      page: 1,
+      per_page: EXPORT_LIMIT,
+    });
     return succeeded(
       build(
         "sessions",
-        ["Started", "Last active", "Activity", "User", "Email", "IP address", "User agent", "ID"],
+        // Device appended, not placed by topic: a sheet that reads this export by position keeps working.
+        [
+          "Started",
+          "Last active",
+          "Activity",
+          "User",
+          "Email",
+          "IP address",
+          "User agent",
+          "ID",
+          "Device",
+        ],
         page.items.map((session) => [
           csvDate(session.created_at),
           csvDate(session.last_active_at),
@@ -247,6 +291,7 @@ export async function exportSessionsCsv(input: unknown): Promise<ActionData<CsvE
           session.device_info.ip_address,
           session.device_info.user_agent,
           session._id,
+          deviceLabel(session.device_info.user_agent),
         ]),
       ),
     );
@@ -255,7 +300,9 @@ export async function exportSessionsCsv(input: unknown): Promise<ActionData<CsvE
   }
 }
 
-export async function exportAuditLogsCsv(input: unknown): Promise<ActionData<CsvExport>> {
+export async function exportAuditLogsCsv(
+  input: unknown,
+): Promise<ActionData<CsvExport>> {
   // Admin-only for the same reason as the sessions export: `/audit-logs` is gated, so this file
   // is the rows a guest is refused on screen.
   const denied = await denyUnless("audit_logs:read");
@@ -265,11 +312,27 @@ export async function exportAuditLogsCsv(input: unknown): Promise<ActionData<Csv
   if (!params.success) return failed("Those filters are not valid");
 
   try {
-    const page = await listAuditLogs({ ...params.data, page: 1, per_page: EXPORT_LIMIT });
+    const page = await listAuditLogs({
+      ...params.data,
+      page: 1,
+      per_page: EXPORT_LIMIT,
+    });
     return succeeded(
       build(
         "audit-logs",
-        ["When", "Event", "Status", "Email", "IP address", "User agent", "Metadata", "User ID", "ID"],
+        // Device appended, not placed by topic: a sheet that reads this export by position keeps working.
+        [
+          "When",
+          "Event",
+          "Status",
+          "Email",
+          "IP address",
+          "User agent",
+          "Metadata",
+          "User ID",
+          "ID",
+          "Device",
+        ],
         page.items.map((log) => [
           csvDate(log.created_at),
           log.event_type,
@@ -280,6 +343,7 @@ export async function exportAuditLogsCsv(input: unknown): Promise<ActionData<Csv
           log.metadata ? JSON.stringify(log.metadata) : "",
           log.user_id,
           log._id,
+          deviceLabel(log.user_agent),
         ]),
       ),
     );
