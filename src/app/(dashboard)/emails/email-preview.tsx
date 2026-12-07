@@ -170,10 +170,12 @@ function withoutRemoteContent(html: string): string {
       if (attribute.localName === "href") element.removeAttributeNode(attribute);
     }
   }
-  // Nested documents carry their own links where no selector here reaches (`srcdoc`).
-  for (const nested of doc.querySelectorAll("base, iframe, frame, frameset, object, embed")) {
-    nested.remove();
-  }
+  // Content no selector here reaches, which the frame would still render: nested documents
+  // (`srcdoc`), templates (a declarative shadow root renders its template's links), and SVG
+  // animation, which can set an `href` back without any script.
+  const unreachable =
+    "base, iframe, frame, frameset, object, embed, template, set, animate, animateMotion, animateTransform";
+  for (const nested of doc.querySelectorAll(unreachable)) nested.remove();
 
   const csp = doc.createElement("meta");
   csp.httpEquiv = "Content-Security-Policy";
@@ -181,6 +183,25 @@ function withoutRemoteContent(html: string): string {
   doc.head.prepend(csp);
 
   return doctypeOf(doc) + doc.documentElement.outerHTML;
+}
+
+/**
+ * The backstop for anything the sanitizer misses: a click, middle-click or other button on a link
+ * goes nowhere. `composedPath` reaches into shadow roots, and the node type is checked rather than
+ * `instanceof Element`, since the frame's nodes come from its own realm.
+ */
+function blockLinkActivation(doc: Document) {
+  const stop = (event: Event) => {
+    for (const node of event.composedPath()) {
+      const name = (node as Node).nodeType === 1 ? (node as Element).localName : "";
+      if (name === "a" || name === "area") {
+        event.preventDefault();
+        return;
+      }
+    }
+  };
+  doc.addEventListener("click", stop, true);
+  doc.addEventListener("auxclick", stop, true);
 }
 
 function doctypeOf(doc: Document): string {
@@ -248,7 +269,9 @@ export function PreviewFrame({
       // through a ref that an effect above also reads.
       onLoad={(event) => {
         const doc = event.currentTarget.contentDocument;
-        if (doc) doc.documentElement.scrollTop = scrollTop.current;
+        if (!doc) return;
+        doc.documentElement.scrollTop = scrollTop.current;
+        if (blockRemote) blockLinkActivation(doc);
       }}
       className={cn(
         "h-144 max-w-full shrink-0 rounded-md border bg-white transition-[width] duration-200",
