@@ -99,6 +99,12 @@ export function CampaignsView({
     emailCampaignsSearchParamsSchema,
     params,
   );
+  // Every list change also drops `?campaign=`: `params` still carries it until the replace that
+  // closing its dialog starts has landed, and copying it back would reopen the dialog on refresh.
+  const setListParams = useCallback(
+    (patch: Partial<EmailCampaignsSearchParams>) => setParams({ ...patch, campaign: undefined }),
+    [setParams],
+  );
 
   // Sending outlives the request that started it, so the rows this page was rendered with go stale
   // on their own. Anything still running keeps its counters current here.
@@ -137,11 +143,14 @@ export function CampaignsView({
     return live ?? selected;
   }, [rows, liveLinked, selected]);
 
-  // A link to a campaign that is gone opens nothing; say so, and drop the dead param.
+  // A link that opened nothing (the campaign is gone, or could not be read); say so, and drop the
+  // dead param.
   const linkMissed = params.campaign !== undefined && linkedCampaign === null;
   useEffect(() => {
     if (!linkMissed) return;
-    toast.error("That campaign no longer exists", { id: "linked-campaign-missing" });
+    toast.error("Could not open that campaign; it may have been deleted", {
+      id: "linked-campaign-missing",
+    });
     setParams({ campaign: undefined }, { replace: true });
   }, [linkMissed, setParams]);
 
@@ -203,9 +212,9 @@ export function CampaignsView({
       page: params.page,
       pageSize: PAGE_SIZE,
       total: page.total,
-      onPageChange: (next: number) => setParams({ page: next }),
+      onPageChange: (next: number) => setListParams({ page: next }),
     }),
-    [page.total, params.page, setParams],
+    [page.total, params.page, setListParams],
   );
 
   const sorting = useMemo(
@@ -213,9 +222,12 @@ export function CampaignsView({
       sortBy: params.sort_by,
       sortDir: params.sort_dir,
       onSortChange: (sortBy: string, sortDir: "asc" | "desc") =>
-        setParams({ sort_by: sortBy as EmailCampaignsSearchParams["sort_by"], sort_dir: sortDir }),
+        setListParams({
+          sort_by: sortBy as EmailCampaignsSearchParams["sort_by"],
+          sort_dir: sortDir,
+        }),
     }),
-    [params.sort_by, params.sort_dir, setParams],
+    [params.sort_by, params.sort_dir, setListParams],
   );
 
   return (
@@ -224,7 +236,7 @@ export function CampaignsView({
         tabs={CAMPAIGNS_TABS}
         params={params}
         counts={tabCounts}
-        onSelect={(patch) => setParams(patch)}
+        onSelect={(patch) => setListParams(patch)}
       />
 
       <FilterBar activeCount={activeFilterCount} onReset={resetFilters}>
@@ -233,7 +245,7 @@ export function CampaignsView({
           allLabel="All statuses"
           value={params.status}
           options={CAMPAIGN_STATUSES}
-          onChange={(status) => setParams({ status })}
+          onChange={(status) => setListParams({ status })}
           className="w-44"
         />
       </FilterBar>

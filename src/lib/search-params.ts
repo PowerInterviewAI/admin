@@ -246,14 +246,23 @@ export function buildQueryString<T extends z.ZodObject>(
  * counts as a filter, and neither is cleared by "Reset filters": an admin who chose 100 rows per
  * page wants that choice to survive clearing a search box.
  */
-// `campaign` opens a dialog over the list rather than narrowing it.
-const LAYOUT_KEYS = new Set(["page", "per_page", "sort_by", "sort_dir", "days", "view", "campaign"]);
+const LAYOUT_KEYS = new Set(["page", "per_page", "sort_by", "sort_dir", "days", "view"]);
+
+/**
+ * Keys that open something over the list rather than narrowing it (`campaign`: a dialog). Not a
+ * filter, so never counted as one, and not layout either, so clearing the filters drops it.
+ */
+const DIALOG_KEYS = new Set(["campaign"]);
 
 /** How many filters are currently narrowing a list, for the reset button's badge. */
 export function countActiveFilters(params: Record<string, unknown>): number {
   return Object.entries(params).filter(
     ([key, value]) =>
-      !LAYOUT_KEYS.has(key) && value !== undefined && value !== null && value !== "",
+      !LAYOUT_KEYS.has(key) &&
+      !DIALOG_KEYS.has(key) &&
+      value !== undefined &&
+      value !== null &&
+      value !== "",
   ).length;
 }
 

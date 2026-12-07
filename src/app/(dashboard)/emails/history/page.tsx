@@ -31,7 +31,13 @@ export default async function EmailHistoryPage({ searchParams }: PageProps<"/ema
     listEmailCampaigns(params),
     getCampaignsSummary(params),
     countCampaignsTabs(params),
-    params.campaign ? getEmailCampaignRow(params.campaign) : null,
+    // A failed read only fails to open the dialog (the view says so), not the whole page.
+    params.campaign
+      ? getEmailCampaignRow(params.campaign).catch((error: unknown) => {
+          console.error(`Could not read linked campaign ${params.campaign}`, error);
+          return null;
+        })
+      : null,
   ]);
 
   // The stored campaign body is the fragment the admin wrote, not the document that was sent, so

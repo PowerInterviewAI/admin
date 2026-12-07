@@ -33,6 +33,8 @@ export default async function EmailLogPage({ searchParams }: PageProps<"/emails/
 
   const filtered = countActiveFilters(params) > 0;
 
+  const unknownCount = summary.total - summary.sent - summary.failed - summary.unconfirmed;
+
   return (
     <div className="flex flex-col">
       <PageHeader
@@ -62,6 +64,9 @@ export default async function EmailLogPage({ searchParams }: PageProps<"/emails/
           {
             label: filtered ? "Matching emails" : "Emails",
             value: formatNumber(summary.total),
+            // A status a newer backend added, shown as Unknown in the table.
+            hint:
+              unknownCount > 0 ? `${formatNumber(unknownCount)} with an unknown status` : undefined,
           },
           {
             label: "Sent",
