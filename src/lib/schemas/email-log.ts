@@ -26,6 +26,10 @@ export type EmailLogStatus = z.infer<typeof emailLogStatusSchema>;
  */
 export type EmailLogRowStatus = EmailLogStatus | "unknown";
 
+/** The Status filter's choices: the known statuses, and `unknown` for any other. */
+export const EMAIL_LOG_FILTER_STATUSES = [...EMAIL_LOG_STATUSES, "unknown"] as const;
+export const emailLogFilterStatusSchema = z.enum(EMAIL_LOG_FILTER_STATUSES);
+
 export const EMAIL_LOG_STATUS_LABELS: Record<EmailLogRowStatus, string> = {
   // The mail server took it. A bounce that comes back later is not seen here, so not "Delivered".
   sent: "Sent",

@@ -125,7 +125,12 @@ export function CampaignsView({
   // A campaign opened by a link that is not on this page is tracked the same way while its dialog
   // is open, beside the table rather than in it, so the dialog follows the run as an on-page row's
   // does.
+  //
+  // Only while the open dialog is the one the link opened: a later click on the same campaign
+  // starts from the clicked row, which is newer than the arrival copy.
+  const [openedFromLink, setOpenedFromLink] = useState(linkedCampaign !== null);
   const linkedOffPage =
+    openedFromLink &&
     lastLinked !== null &&
     selected?._id === lastLinked._id &&
     !page.items.some((row) => row._id === lastLinked._id)
@@ -211,6 +216,7 @@ export function CampaignsView({
   );
 
   const openCampaign = (row: EmailCampaignRow) => {
+    setOpenedFromLink(false);
     openId.current = row._id;
     setSelected(row);
     setDetail(null);
@@ -226,6 +232,7 @@ export function CampaignsView({
   }, [loadDetail]);
 
   const closeCampaign = () => {
+    setOpenedFromLink(false);
     openId.current = null;
     loadToken.current += 1;
     setIsLoadingDetail(false);

@@ -58,7 +58,7 @@ async function insert(entry: EmailLogEntry, status: EmailLogStatus, now: number)
       email_type: entry.emailType,
       // Code points, like backend's `len()`: `.length` counts UTF-16 units, and slicing by them can
       // split an emoji in two.
-      content: characters.slice(0, EMAIL_LOG_CONTENT_MAX_CHARS).join(""),
+      content: withoutPartialTag(characters.slice(0, EMAIL_LOG_CONTENT_MAX_CHARS).join("")),
       content_length: characters.length,
       content_truncated: characters.length > EMAIL_LOG_CONTENT_MAX_CHARS,
       status,
@@ -71,4 +71,13 @@ async function insert(entry: EmailLogEntry, status: EmailLogStatus, now: number)
   } catch (error) {
     console.error(`Could not record the email to ${entry.toEmail} in the email log`, error);
   }
+}
+
+/**
+ * Drops a tag the cut left open at the end (`<a href="https://...`), which would otherwise swallow
+ * the rest of the preview. Backend does the same.
+ */
+function withoutPartialTag(cut: string): string {
+  const open = cut.lastIndexOf("<");
+  return open > cut.lastIndexOf(">") ? cut.slice(0, open) : cut;
 }

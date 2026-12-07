@@ -7,7 +7,7 @@ import {
 } from "@/lib/schemas/audit-log";
 import { objectIdSchema, sortDirSchema } from "@/lib/schemas/common";
 import { emailCampaignStatusSchema } from "@/lib/schemas/email";
-import { emailLogSourceSchema, emailLogStatusSchema } from "@/lib/schemas/email-log";
+import { emailLogFilterStatusSchema, emailLogSourceSchema } from "@/lib/schemas/email-log";
 import { INTERVIEW_KINDS, INTERVIEW_STATES } from "@/lib/schemas/interview";
 import { paymentBucketSchema, paymentPlanSchema, paymentStatusSchema } from "@/lib/schemas/payment";
 import { userRoleSchema, userStatusSchema } from "@/lib/schemas/user";
@@ -163,7 +163,8 @@ export const emailCampaignsSearchParamsSchema = z.object({
 export const emailLogSearchParamsSchema = z.object({
   /** Matched against the recipient's address and name, and the subject. */
   q: z.string().optional().catch(undefined),
-  status: emailLogStatusSchema.optional().catch(undefined),
+  /** `unknown` finds rows with a status this build does not know, which the summary counts. */
+  status: emailLogFilterStatusSchema.optional().catch(undefined),
   source: emailLogSourceSchema.optional().catch(undefined),
   from: dateSchema,
   to: dateSchema,

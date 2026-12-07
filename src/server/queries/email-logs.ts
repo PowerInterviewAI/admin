@@ -6,6 +6,7 @@ import { EMAIL_LOG_TABS } from "@/lib/list-tabs";
 import type { EmailLogSummary } from "@/lib/schemas/analytics";
 import type { Page } from "@/lib/schemas/common";
 import {
+  EMAIL_LOG_STATUSES,
   type EmailLog,
   type EmailLogRow,
   emailLogRowSchema,
@@ -24,7 +25,11 @@ const WITHOUT_CONTENT: Document = { content: 0 };
 function buildEmailLogFilter(params: EmailLogSearchParams): Filter<Document> {
   const and: Document[] = [];
 
-  if (params.status) and.push({ status: params.status });
+  if (params.status === "unknown") {
+    and.push({ status: { $nin: [...EMAIL_LOG_STATUSES] } });
+  } else if (params.status) {
+    and.push({ status: params.status });
+  }
   // An exact match, so backend's (source, created_at, _id) index serves the tab. Every writer sets
   // `source`, and a value this build does not know is shown as itself (`.catch("other")`), so it
   // cannot look transactional and then be missing from that tab.

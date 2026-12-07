@@ -14,7 +14,7 @@ import type { Page } from "@/lib/schemas/common";
 import {
   EMAIL_LOG_SOURCE_LABELS,
   EMAIL_LOG_STATUS_LABELS,
-  EMAIL_LOG_STATUSES,
+  EMAIL_LOG_FILTER_STATUSES,
   type EmailLog,
   type EmailLogRow,
 } from "@/lib/schemas/email-log";
@@ -179,7 +179,7 @@ export function EmailLogView({
           label="Filter by status"
           allLabel="All statuses"
           value={params.status}
-          options={EMAIL_LOG_STATUSES}
+          options={EMAIL_LOG_FILTER_STATUSES}
           onChange={(status) => setParams({ status })}
           formatOption={(status) => EMAIL_LOG_STATUS_LABELS[status]}
           className="w-40"

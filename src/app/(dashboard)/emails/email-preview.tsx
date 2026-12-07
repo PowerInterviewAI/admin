@@ -139,44 +139,48 @@ function ViewportButton({
   );
 }
 
-/**
- * Keeps a previewed email from reaching any other host. The CSP blocks every remote fetch (images,
- * styles, fonts), and `<base target="_blank">` turns each link into a popup, which the sandbox
- * blocks, so a click cannot follow a tracked URL either.
- */
-const NO_REMOTE_CONTENT = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"><base target="_blank">`;
+/** Fetches anything the email still tries are refused: images, styles, fonts, frames. */
+const NO_REMOTE_FETCHES = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
+
+/** `rel` values that make the browser contact a host, which `default-src` does not govern. */
+const CONNECTING_RELS = ["preconnect", "dns-prefetch", "prefetch", "prerender", "preload", "modulepreload"];
 
 /**
- * Puts `NO_REMOTE_CONTENT` straight after a leading doctype rather than before it: a tag ahead of
- * the doctype makes the parser ignore it, and the preview would render in quirks mode, unlike the
- * email as received. The parser then places both tags in the head, before any image in the body.
+ * A copy of the email that cannot reach any other host, for mail someone else sent.
+ *
+ * Parsed rather than patched with patterns: `DOMParser` builds an inert document (nothing in it
+ * loads or runs), so each thing that could leave is removed by what it is. Meta refreshes and
+ * resource hints go, because the CSP does not cover navigation or hints. Links lose their `href`, so
+ * no click, middle-click or context-menu action can follow a tracked URL. A CSP blocks every other
+ * fetch. The doctype is written back as it was, so the preview renders in the same mode as the
+ * email did.
  */
 function withoutRemoteContent(html: string): string {
-  // Hints the CSP does not cover: they would still contact the host.
-  const body = html.replace(/<link\b[^>]*\brel\s*=\s*["']?(?:preconnect|dns-prefetch|prefetch|prerender)\b[^>]*>/gi, "");
-  // A BOM, an XML prolog or comments may come before the doctype, as some templates write.
-  const doctype = /^(?:\uFEFF|\s|<!--[\s\S]*?-->|<\?[^>]*\?>)*<!doctype[^>]*>/i.exec(body);
-  if (!doctype) return NO_REMOTE_CONTENT + body;
-  return doctype[0] + NO_REMOTE_CONTENT + body.slice(doctype[0].length);
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  for (const meta of doc.querySelectorAll("meta[http-equiv]")) {
+    if (meta.getAttribute("http-equiv")?.trim().toLowerCase() === "refresh") meta.remove();
+  }
+  for (const link of doc.querySelectorAll<HTMLLinkElement>("link[rel]")) {
+    if (CONNECTING_RELS.some((rel) => link.relList.contains(rel))) link.remove();
+  }
+  for (const anchor of doc.querySelectorAll("a[href], area[href]")) anchor.removeAttribute("href");
+  for (const base of doc.querySelectorAll("base")) base.remove();
+
+  const csp = doc.createElement("meta");
+  csp.httpEquiv = "Content-Security-Policy";
+  csp.content = NO_REMOTE_FETCHES;
+  doc.head.prepend(csp);
+
+  return doctypeOf(doc) + doc.documentElement.outerHTML;
 }
 
-/**
- * The backstop for links `<base target="_blank">` does not reach (an explicit `target="_self"`,
- * an image map): a click on any link in the frame goes nowhere.
- */
-function blockLinkClicks(doc: Document) {
-  doc.addEventListener(
-    "click",
-    (event) => {
-      // Not `instanceof Element`: the target comes from the frame's own realm, whose `Element` is not
-      // this window's, so that check is always false.
-      const target = event.target as Node | null;
-      if (target?.nodeType === Node.ELEMENT_NODE && (target as Element).closest("a, area")) {
-        event.preventDefault();
-      }
-    },
-    true,
-  );
+function doctypeOf(doc: Document): string {
+  const type = doc.doctype;
+  if (!type) return "";
+  if (type.publicId) {
+    return `<!DOCTYPE ${type.name} PUBLIC "${type.publicId}"${type.systemId ? ` "${type.systemId}"` : ""}>`;
+  }
+  return type.systemId ? `<!DOCTYPE ${type.name} SYSTEM "${type.systemId}">` : `<!DOCTYPE ${type.name}>`;
 }
 
 /**
@@ -209,7 +213,8 @@ export function PreviewFrame({
   className?: string;
   /**
    * For mail someone else sent (the email log): opening it must not fire its tracking pixels,
-   * send the admin's address to the hosts its images are on, or follow a tracked link.
+   * send the admin's address to the hosts its images are on, or follow a tracked link. See
+   * `withoutRemoteContent`.
    */
   blockRemote?: boolean;
 }) {
@@ -234,9 +239,7 @@ export function PreviewFrame({
       // through a ref that an effect above also reads.
       onLoad={(event) => {
         const doc = event.currentTarget.contentDocument;
-        if (!doc) return;
-        doc.documentElement.scrollTop = scrollTop.current;
-        if (blockRemote) blockLinkClicks(doc);
+        if (doc) doc.documentElement.scrollTop = scrollTop.current;
       }}
       className={cn(
         "h-144 max-w-full shrink-0 rounded-md border bg-white transition-[width] duration-200",
