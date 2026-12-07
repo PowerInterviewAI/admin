@@ -207,7 +207,6 @@ export function EmailLogView({
 
       <EmailLogDialog
         log={selected}
-        // A slow response for a row clicked earlier must not fill in the one open now.
         detail={detail}
         isLoading={isLoadingDetail}
         error={loadError}

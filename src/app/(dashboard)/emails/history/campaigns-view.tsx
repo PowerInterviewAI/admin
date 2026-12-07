@@ -1,7 +1,7 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
@@ -145,6 +145,16 @@ export function CampaignsView({
       (liveLinked?._id === selected._id ? liveLinked : null);
     return live ?? selected;
   }, [rows, liveLinked, selected]);
+
+  // A linked campaign that arrives after mount (a refresh after a failed read) opens then. Keyed on
+  // the id, so a refresh that returns the same campaign does not reopen a dialog the admin closed.
+  const openedLinkId = useRef(linkedCampaign?._id ?? null);
+  useEffect(() => {
+    if (!linkedCampaign || openedLinkId.current === linkedCampaign._id) return;
+    openedLinkId.current = linkedCampaign._id;
+    setSelected(linkedCampaign);
+    setDetail(linkedCampaign);
+  }, [linkedCampaign]);
 
   // A link that opened nothing; say why. A campaign that is gone drops the dead param, while one
   // that could not be read keeps it, so a refresh tries again.

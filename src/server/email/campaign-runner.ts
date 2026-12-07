@@ -116,8 +116,8 @@ export function startCampaign({ schedule = detach, ...args }: RunCampaignArgs): 
   // Nothing awaits this, so an unhandled rejection here would take down the process rather than
   // fail the campaign. `runCampaign` already catches per recipient; this is the last resort.
   //
-  // Email log inserts that outlast `recordEmail`'s short wait are collected and awaited before the
-  // scheduled work settles: `after` keeps the function alive only while this promise is pending.
+  // Every email log insert is collected here and settled (for at most `LOG_SETTLE_MS`) before the
+  // scheduled work does: `after` keeps the function alive only while this promise is pending.
   const logWrites: Promise<void>[] = [];
   schedule(() =>
     runCampaign(args, logWrites)
