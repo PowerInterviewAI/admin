@@ -85,6 +85,7 @@ export function CampaignsView({
   appName,
   year,
   linkedCampaign,
+  linkedCampaignFailed,
 }: {
   params: EmailCampaignsSearchParams;
   page: Page<EmailCampaignRow>;
@@ -94,6 +95,8 @@ export function CampaignsView({
   year: number;
   /** Opened with the page when a link named it (`?campaign=`), delivery log already loaded. */
   linkedCampaign: EmailCampaignRow | null;
+  /** The linked campaign could not be read (as opposed to not existing). */
+  linkedCampaignFailed: boolean;
 }) {
   const { setParams, resetFilters, activeFilterCount, isPending } = useListParams(
     emailCampaignsSearchParamsSchema,
@@ -143,16 +146,20 @@ export function CampaignsView({
     return live ?? selected;
   }, [rows, liveLinked, selected]);
 
-  // A link that opened nothing (the campaign is gone, or could not be read); say so, and drop the
-  // dead param.
+  // A link that opened nothing; say why. A campaign that is gone drops the dead param, while one
+  // that could not be read keeps it, so a refresh tries again.
   const linkMissed = params.campaign !== undefined && linkedCampaign === null;
   useEffect(() => {
     if (!linkMissed) return;
-    toast.error("Could not open that campaign; it may have been deleted", {
-      id: "linked-campaign-missing",
-    });
+    if (linkedCampaignFailed) {
+      toast.error("Could not load that campaign. Refresh to try again.", {
+        id: "linked-campaign-missing",
+      });
+      return;
+    }
+    toast.error("That campaign no longer exists", { id: "linked-campaign-missing" });
     setParams({ campaign: undefined, page: params.page }, { replace: true });
-  }, [linkMissed, params.page, setParams]);
+  }, [linkMissed, linkedCampaignFailed, params.page, setParams]);
 
   const openCampaign = (row: EmailCampaignRow) => {
     setSelected(row);

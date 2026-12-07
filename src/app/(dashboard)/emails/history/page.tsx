@@ -27,6 +27,7 @@ export const metadata: Metadata = { title: "Email history" };
 export default async function EmailHistoryPage({ searchParams }: PageProps<"/emails/history">) {
   const params = parseSearchParams(emailCampaignsSearchParamsSchema, await searchParams);
 
+  let linkedCampaignFailed = false;
   const [page, summary, tabCounts, linkedCampaign] = await Promise.all([
     listEmailCampaigns(params),
     getCampaignsSummary(params),
@@ -35,6 +36,7 @@ export default async function EmailHistoryPage({ searchParams }: PageProps<"/ema
     params.campaign
       ? getEmailCampaignRow(params.campaign).catch((error: unknown) => {
           console.error(`Could not read linked campaign ${params.campaign}`, error);
+          linkedCampaignFailed = true;
           return null;
         })
       : null,
@@ -105,6 +107,7 @@ export default async function EmailHistoryPage({ searchParams }: PageProps<"/ema
         appName={appName}
         year={new Date().getFullYear()}
         linkedCampaign={linkedCampaign}
+        linkedCampaignFailed={linkedCampaignFailed}
       />
     </div>
   );

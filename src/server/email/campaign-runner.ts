@@ -247,7 +247,7 @@ async function runCampaign({
       // already show on the campaign's delivery row. Not awaited: the run's 300s budget is for
       // sending, and `startCampaign` settles every collected write before the work ends.
       const logOutcome = () => {
-        void recordEmail({
+        const write = recordEmail({
           config,
           toEmail: target.email,
           toName: target.name,
@@ -257,9 +257,8 @@ async function runCampaign({
           source: "campaign",
           error: outcome.ok ? null : (outcome.error ?? new Error("The send failed")),
           campaignId,
-          // The insert itself, not `recordEmail`'s promise, which gives up waiting after 2s.
-          keepAlive: (write) => logWrites.push(write),
         });
+        logWrites.push(write);
       };
 
       if (outcome.ok) {
