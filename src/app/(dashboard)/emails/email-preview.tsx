@@ -152,9 +152,26 @@ const NO_REMOTE_CONTENT = `<meta http-equiv="Content-Security-Policy" content="d
  * email as received. The parser then places both tags in the head, before any image in the body.
  */
 function withoutRemoteContent(html: string): string {
-  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
-  if (!doctype) return NO_REMOTE_CONTENT + html;
-  return doctype[0] + NO_REMOTE_CONTENT + html.slice(doctype[0].length);
+  // Hints the CSP does not cover: they would still contact the host.
+  const body = html.replace(/<link\b[^>]*\brel\s*=\s*["']?(?:preconnect|dns-prefetch|prefetch|prerender)\b[^>]*>/gi, "");
+  // A BOM, an XML prolog or comments may come before the doctype, as some templates write.
+  const doctype = /^(?:\uFEFF|\s|<!--[\s\S]*?-->|<\?[^>]*\?>)*<!doctype[^>]*>/i.exec(body);
+  if (!doctype) return NO_REMOTE_CONTENT + body;
+  return doctype[0] + NO_REMOTE_CONTENT + body.slice(doctype[0].length);
+}
+
+/**
+ * The backstop for links `<base target="_blank">` does not reach (an explicit `target="_self"`,
+ * an image map): a click on any link in the frame goes nowhere.
+ */
+function blockLinkClicks(doc: Document) {
+  doc.addEventListener(
+    "click",
+    (event) => {
+      if (event.target instanceof Element && event.target.closest("a, area")) event.preventDefault();
+    },
+    true,
+  );
 }
 
 /**
@@ -212,7 +229,9 @@ export function PreviewFrame({
       // through a ref that an effect above also reads.
       onLoad={(event) => {
         const doc = event.currentTarget.contentDocument;
-        if (doc) doc.documentElement.scrollTop = scrollTop.current;
+        if (!doc) return;
+        doc.documentElement.scrollTop = scrollTop.current;
+        if (blockRemote) blockLinkClicks(doc);
       }}
       className={cn(
         "h-144 max-w-full shrink-0 rounded-md border bg-white transition-[width] duration-200",

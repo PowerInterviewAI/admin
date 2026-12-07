@@ -109,14 +109,27 @@ export function CampaignsView({
     [setParams],
   );
 
+  // The dialog opens from the row the table already has and fills in the delivery log when it
+  // arrives, rather than making the admin wait on a round trip before anything appears.
+  const [selected, setSelected] = useState<EmailCampaignRow | null>(linkedCampaign);
+  const [detail, setDetail] = useState<EmailCampaign | null>(null);
+
+  // The last copy of the linked campaign the server managed to read: a refresh whose read fails
+  // passes null, and falling back to the arrival snapshot would freeze a running campaign's dialog.
+  const [lastLinked, setLastLinked] = useState(linkedCampaign);
+  if (linkedCampaign !== null && linkedCampaign !== lastLinked) setLastLinked(linkedCampaign);
+
   // Sending outlives the request that started it, so the rows this page was rendered with go stale
   // on their own. Anything still running keeps its counters current here.
   //
-  // A campaign opened by a link that is not on this page is tracked the same way, beside the table
-  // rather than in it, so its dialog follows the run exactly as an on-page row's does.
+  // A campaign opened by a link that is not on this page is tracked the same way while its dialog
+  // is open, beside the table rather than in it, so the dialog follows the run as an on-page row's
+  // does.
   const linkedOffPage =
-    linkedCampaign !== null && !page.items.some((row) => row._id === linkedCampaign._id)
-      ? linkedCampaign
+    lastLinked !== null &&
+    selected?._id === lastLinked._id &&
+    !page.items.some((row) => row._id === lastLinked._id)
+      ? lastLinked
       : null;
   const tracked = useMemo(
     () => (linkedOffPage ? [...page.items, linkedOffPage] : page.items),
@@ -129,14 +142,11 @@ export function CampaignsView({
   );
   const liveLinked = linkedOffPage ? (liveTracked.at(-1) ?? null) : null;
 
-  // The dialog opens from the row the table already has and fills in the delivery log when it
-  // arrives, rather than making the admin wait on a round trip before anything appears.
-  const [selected, setSelected] = useState<EmailCampaignRow | null>(linkedCampaign);
-  const [detail, setDetail] = useState<EmailCampaign | null>(null);
-  // Which campaign's delivery log is loading, not a shared pending flag: a slow load for a campaign
-  // the admin has left must not hold a skeleton over the one open now.
-  const [loadingId, setLoadingId] = useState<string | null>(null);
-  const isLoadingDetail = selected !== null && loadingId === selected._id;
+  // A token per load rather than a shared pending flag: only the latest load may clear the skeleton
+  // or report an error, so neither a slow load for a campaign the admin left nor an earlier load of
+  // the same one can speak for the load in flight.
+  const loadToken = useRef(0);
+  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
 
   // The click captures a snapshot, but the dialog renders the live row where there still is one,
   // so its badges move with the table's. The snapshot is the fallback for a row that left the page
@@ -178,8 +188,9 @@ export function CampaignsView({
   const [detailError, setDetailError] = useState<string | null>(null);
   const loadDetail = useCallback(
     (id: string) => {
+      const token = ++loadToken.current;
       setDetailError(null);
-      setLoadingId(id);
+      setIsLoadingDetail(true);
       void (async () => {
         let error: string | null = null;
         try {
@@ -191,8 +202,9 @@ export function CampaignsView({
           // deploy changed the action's id).
           error = "Could not reach the server to load the delivery log";
         }
+        if (loadToken.current !== token) return;
         if (error && openId.current === id) setDetailError(error);
-        setLoadingId((current) => (current === id ? null : current));
+        setIsLoadingDetail(false);
       })();
     },
     [applyDetail],
@@ -215,6 +227,8 @@ export function CampaignsView({
 
   const closeCampaign = () => {
     openId.current = null;
+    loadToken.current += 1;
+    setIsLoadingDetail(false);
     setSelected(null);
     setDetail(null);
     setDetailError(null);
@@ -223,7 +237,7 @@ export function CampaignsView({
   };
 
   // The counters come from the table's poll, but the per-recipient list does not: it lives in the
-  // campaign document, which is the one read here. Reloaded without `loadingId` so a
+  // campaign document, which is the one read here. Reloaded without `loadDetail` so a
   // refresh swaps the rows in place instead of replacing the open list with a skeleton, and only
   // while the run is live - this is the app's one read that pulls a whole delivery log.
   const reloadDetail = useCallback(async () => {
