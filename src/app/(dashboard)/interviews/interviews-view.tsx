@@ -13,6 +13,7 @@ import {
   FilterSelect,
   SearchInput,
 } from "@/components/filters";
+import { DeviceLabel } from "@/components/device-label";
 import { LiveDot } from "@/components/live-dot";
 import { RelatedLink } from "@/components/related-link";
 import { useCanAccess } from "@/components/session-context";
@@ -28,7 +29,10 @@ import {
   INTERVIEW_STATES,
   type InterviewRow,
 } from "@/lib/schemas/interview";
-import { type InterviewsSearchParams, interviewsSearchParamsSchema } from "@/lib/search-params";
+import {
+  type InterviewsSearchParams,
+  interviewsSearchParamsSchema,
+} from "@/lib/search-params";
 import { exportInterviewsCsv } from "@/server/actions/exports";
 
 function StateBadge({ state }: { state: InterviewRow["state"] }) {
@@ -43,12 +47,16 @@ function StateBadge({ state }: { state: InterviewRow["state"] }) {
   return <Badge variant="outline">{INTERVIEW_STATE_LABELS[state]}</Badge>;
 }
 
-function buildColumns(canSeeAuditLog: boolean): ColumnDef<InterviewRow, unknown>[] {
+function buildColumns(
+  canSeeAuditLog: boolean,
+): ColumnDef<InterviewRow, unknown>[] {
   const columns: ColumnDef<InterviewRow, unknown>[] = [
     {
       accessorKey: "user_id",
       header: "User",
-      cell: ({ row }) => <UserCell user={row.original.user} userId={row.original.user_id} />,
+      cell: ({ row }) => (
+        <UserCell user={row.original.user} userId={row.original.user_id} />
+      ),
     },
     {
       accessorKey: "kind",
@@ -73,14 +81,17 @@ function buildColumns(canSeeAuditLog: boolean): ColumnDef<InterviewRow, unknown>
     {
       accessorKey: "ended_at",
       header: "Ended",
-      cell: ({ row }) => (row.original.ended_at ? formatDate(row.original.ended_at) : "-"),
+      cell: ({ row }) =>
+        row.original.ended_at ? formatDate(row.original.ended_at) : "-",
     },
     {
       accessorKey: "duration_ms",
       header: "Duration",
       enableSorting: true,
       cell: ({ row }) =>
-        row.original.duration_ms === null ? "-" : formatDuration(row.original.duration_ms),
+        row.original.duration_ms === null
+          ? "-"
+          : formatDuration(row.original.duration_ms),
     },
     {
       accessorKey: "ip_address",
@@ -90,11 +101,7 @@ function buildColumns(canSeeAuditLog: boolean): ColumnDef<InterviewRow, unknown>
     {
       accessorKey: "user_agent",
       header: "Device",
-      cell: ({ row }) => (
-        <span className="block max-w-md truncate text-xs text-muted-foreground">
-          {row.original.user_agent ?? "-"}
-        </span>
-      ),
+      cell: ({ row }) => <DeviceLabel userAgent={row.original.user_agent} />,
     },
     {
       accessorKey: "sockets",
@@ -119,11 +126,8 @@ function buildColumns(canSeeAuditLog: boolean): ColumnDef<InterviewRow, unknown>
   return columns;
 }
 
-/**
- * Rarely needed, available from the Columns menu. The user agent is long enough to push
- * everything else off screen, and is only wanted when chasing one device.
- */
-const HIDDEN_BY_DEFAULT = ["sockets", "user_agent"];
+/** Rarely needed, available from the Columns menu. */
+const HIDDEN_BY_DEFAULT = ["sockets"];
 
 export function InterviewsView({
   params,
@@ -134,10 +138,8 @@ export function InterviewsView({
   page: Page<InterviewRow>;
   tabCounts: ListTabCounts;
 }) {
-  const { setParams, resetFilters, activeFilterCount, isPending } = useListParams(
-    interviewsSearchParamsSchema,
-    params,
-  );
+  const { setParams, resetFilters, activeFilterCount, isPending } =
+    useListParams(interviewsSearchParamsSchema, params);
   const canSeeAuditLog = useCanAccess("/audit-logs");
   const columns = useMemo(() => buildColumns(canSeeAuditLog), [canSeeAuditLog]);
 
