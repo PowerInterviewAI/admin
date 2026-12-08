@@ -1,4 +1,4 @@
-export type DeviceOs = "Windows" | "macOS" | "Linux" | "iOS" | "Android";
+export type DeviceOs = "Windows" | "macOS" | "Linux" | "ChromeOS" | "iOS" | "Android";
 
 /** What sent the request: the app naming its version, the app from before it did, or a browser. */
 export type DeviceSource = "app" | "older-app" | "browser" | "unknown";
@@ -82,6 +82,7 @@ export function parseDevice(
   else if (/Android/.test(ua)) os = "Android";
   else if (/Windows NT/.test(ua)) os = "Windows";
   else if (/Macintosh|Mac OS X/.test(ua)) os = "macOS";
+  else if (/CrOS/.test(ua)) os = "ChromeOS";
   else if (/Linux/.test(ua)) os = "Linux";
 
   let arch: string | null = null;
