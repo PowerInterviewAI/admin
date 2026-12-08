@@ -52,9 +52,10 @@ function labelOf(
     return parts.length > 0 ? parts.join(" ") : "Unknown device";
   }
   const note = SOURCE_NOTES[source];
-  if (!head)
+  const named = [head, version ? `v${version}` : null].filter(Boolean).join(" ");
+  if (!named)
     return note ? note[0].toUpperCase() + note.slice(1) : "Unknown device";
-  return note ? `${head} (${note})` : head;
+  return note ? `${named} (${note})` : named;
 }
 
 export function parseDevice(
@@ -93,6 +94,8 @@ export function parseDevice(
 
   // Electron's default user agent carries the program's own name; any other Electron program
   // (an API client, another desktop app) is not this app.
+  // Electron's default user agent names the program and its own version (`power-interview-ai/1.9.2`).
+  const olderVersion = /power[ -]?interview[^/\s]*\/(\d\S*)/i.exec(ua)?.[1] ?? null;
   const source: DeviceSource =
     /Electron\//.test(ua) && /power[ -]?interview/i.test(ua)
     ? "older-app"
@@ -102,10 +105,10 @@ export function parseDevice(
   return {
     os,
     arch,
-    version: null,
+    version: source === "older-app" ? olderVersion : null,
     osRelease: null,
     source,
-    label: labelOf(os, arch, null, source),
+    label: labelOf(os, arch, source === "older-app" ? olderVersion : null, source),
   };
 }
 
