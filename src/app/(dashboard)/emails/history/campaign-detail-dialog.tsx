@@ -61,7 +61,7 @@ export function CampaignDetailDialog({
 }: CampaignDetailDialogProps) {
   return (
     <Dialog open={!!campaign} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
         {campaign && (
           <>
             <DialogHeader>

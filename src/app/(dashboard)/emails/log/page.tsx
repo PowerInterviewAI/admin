@@ -45,14 +45,14 @@ export default async function EmailLogPage({ searchParams }: PageProps<"/emails/
         description="Every email sent to a user, from sign-up codes and payment notices to campaigns, and whether the mail server accepted it."
         actions={
           <>
-            <Button variant="outline" nativeButton={false} render={<Link href="/emails/history" />}>
-              <History data-icon="inline-start" />
-              History
-              <LinkPending />
-            </Button>
             <Button variant="outline" nativeButton={false} render={<Link href="/emails" />}>
               <PenLine data-icon="inline-start" />
               Compose
+              <LinkPending />
+            </Button>
+            <Button variant="outline" nativeButton={false} render={<Link href="/emails/history" />}>
+              <History data-icon="inline-start" />
+              History
               <LinkPending />
             </Button>
           </>
@@ -79,7 +79,7 @@ export default async function EmailLogPage({ searchParams }: PageProps<"/emails/
             // Unconfirmed sends are not failures, but they are the other thing worth a look.
             hint:
               summary.unconfirmed > 0
-                ? `${formatNumber(summary.unconfirmed)} unconfirmed`
+                ? `plus ${formatNumber(summary.unconfirmed)} unconfirmed`
                 : shareOf(summary.failed, summary.total),
             alert: summary.failed > 0,
           },

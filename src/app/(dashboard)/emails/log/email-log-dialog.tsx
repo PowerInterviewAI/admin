@@ -59,14 +59,14 @@ export function EmailLogDialog({
 }: EmailLogDialogProps) {
   return (
     <Dialog open={!!log} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
         {log && (
           <>
             <DialogHeader>
               <DialogTitle className="pr-8">{log.subject}</DialogTitle>
               <DialogDescription>
                 {formatDate(log.created_at)} - {EMAIL_LOG_SOURCE_LABELS[log.source]}
-                {log.email_type && ` - ${titleCase(log.email_type)} style`}
+                {log.email_type && ` - ${titleCase(log.email_type)} template`}
               </DialogDescription>
             </DialogHeader>
 
@@ -88,8 +88,7 @@ export function EmailLogDialog({
 
             {log.status === "failed" && log.source === "campaign" && (
               <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
-                This is how one campaign run ended for this recipient. A later Retry may have
-                reached them, which shows as a Sent row of its own and on the campaign in{" "}
+                A later Retry may have reached this recipient. Check the campaign in{" "}
                 <Link
                   href={
                     log.campaign_id
@@ -101,7 +100,7 @@ export function EmailLogDialog({
                   History
                   <LinkPending />
                 </Link>
-                . Check there before sending it again.
+                {" "}before sending it again.
               </p>
             )}
 
@@ -200,7 +199,7 @@ function EmailBody({ detail, isLoading }: { detail: EmailLog | null; isLoading: 
           <PreviewFrame html={detail.content} width={640} className="h-96" blockRemote />
         </div>
         <p className="pt-2 text-xs text-muted-foreground">
-          Remote images are not loaded and links are off, so opening this does not count as the recipient reading it.
+          Remote images and links are turned off, so viewing this email does not trigger its tracking.
         </p>
       </TabsContent>
 

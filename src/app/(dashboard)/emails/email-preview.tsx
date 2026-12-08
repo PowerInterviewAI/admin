@@ -297,7 +297,8 @@ export function PreviewFrame({
       onLoad={(event) => {
         const doc = event.currentTarget.contentDocument;
         if (!doc) return;
-        if (blockRemote && pendingEmail.current) {
+        // Only the skeleton carries the CSP; an initial about:blank load must never receive the email.
+        if (blockRemote && pendingEmail.current && doc.URL === "about:srcdoc") {
           fillFrame(doc, pendingEmail.current);
           blockLinkActivation(doc);
         }

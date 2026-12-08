@@ -41,14 +41,14 @@ export default async function EmailsPage() {
           // `nativeButton={false}` because the render prop is an anchor: Base UI otherwise warns
           // that it is stripping native button semantics. Same as `PaginationLink`.
           <>
-            <Button variant="outline" nativeButton={false} render={<Link href="/emails/log" />}>
-              <Inbox data-icon="inline-start" />
-              Email log
-              <LinkPending />
-            </Button>
             <Button variant="outline" nativeButton={false} render={<Link href="/emails/history" />}>
               <History data-icon="inline-start" />
               History
+              <LinkPending />
+            </Button>
+            <Button variant="outline" nativeButton={false} render={<Link href="/emails/log" />}>
+              <Inbox data-icon="inline-start" />
+              Email log
               <LinkPending />
             </Button>
           </>
