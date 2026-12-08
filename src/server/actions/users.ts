@@ -97,9 +97,12 @@ async function releaseStaleClaims(canonical: string): Promise<boolean> {
     const holder = { _id: toObjectId(_id) };
     try {
       if (typeof email !== "string") {
+        // No usable address: the value goes and the claim is suspended, not dropped, as the backend
+        // does, so its canonical pass restores the claim once an address is back. Matched on the
+        // claim rather than on `email`, which the read converted (a Date arrives as a number).
         const result = await users.updateOne(
-          { _id: holder._id, email },
-          { $unset: { email_canonical: "", mailbox_claim: "" } },
+          { _id: holder._id, email_canonical: canonical, mailbox_claim: true },
+          { $set: { mailbox_claim: false }, $unset: { email_canonical: "" } },
         );
         released ||= result.modifiedCount > 0;
         continue;
@@ -277,7 +280,7 @@ export async function updateUser(
 
     // What the account is stored as after this save, for the audit rows: never an address that was
     // not written.
-    let emailNow = emailWrite === "main" ? fields.email : (stored ?? "");
+    let emailNow: string | null = emailWrite === "main" ? fields.email : stored;
     let emailError: string | null = null;
     if (emailWrite === "normalise" || emailWrite === "unknown") {
       const emailPatch = { email: fields.email, email_canonical: canonicalEmail(fields.email) };
@@ -331,7 +334,7 @@ export async function updateUser(
  */
 async function recordCreditsAdjusted(
   userId: string,
-  email: string,
+  email: string | null,
   previousBalance: number,
   newBalance: number,
 ): Promise<void> {
@@ -367,7 +370,7 @@ async function recordCreditsAdjusted(
  */
 async function recordSubscriptionAdjusted(
   userId: string,
-  email: string,
+  email: string | null,
   previousExpiresAt: number | null,
   newExpiresAt: number | null,
 ): Promise<void> {
