@@ -197,7 +197,7 @@ export function EmailComposer({
           toast.info(
             `Campaign stopped after ${formatNumber(result.data.sent_count)} of ${formatNumber(
               result.data.total,
-            )} delivered`,
+            )} sent`,
           );
           router.refresh();
           return;
@@ -208,14 +208,14 @@ export function EmailComposer({
         if (result.data.failed_count === 0) {
           toast.success(
             result.data.sent_count === 1
-              ? "Campaign delivered to its recipient"
-              : `Campaign delivered to all ${formatNumber(result.data.sent_count)} recipients`,
+              ? "Campaign sent to its recipient"
+              : `Campaign sent to all ${formatNumber(result.data.sent_count)} recipients`,
           );
         } else {
           toast.warning(
             `${formatNumber(result.data.sent_count)} of ${formatNumber(
               result.data.total,
-            )} delivered, ${formatNumber(result.data.failed_count)} failed`,
+            )} sent, ${formatNumber(result.data.failed_count)} failed`,
           );
         }
         // Brings the recent-sends list on this page up to date without losing what is typed.
@@ -762,7 +762,7 @@ function CampaignProgressCard({
       ? "Finishing the message being sent right now."
       : "Sending continues even if you navigate away from this page."
     : progress.interrupted
-      ? "The dashboard restarted mid-send. Recipients still pending were never contacted."
+      ? "The dashboard restarted mid-send. Recipients marked Not sent were never contacted."
       : progress.status === "paused"
         ? `Nothing is sent while paused. Resume continues with the ${formatNumber(
             notReached,

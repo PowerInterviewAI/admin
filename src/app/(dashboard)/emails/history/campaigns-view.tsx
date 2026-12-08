@@ -66,7 +66,7 @@ const columns: ColumnDef<EmailCampaignRow, unknown>[] = [
   },
   {
     accessorKey: "created_at",
-    header: "Sent",
+    header: "Date",
     enableSorting: true,
     cell: ({ row }) => formatDate(row.original.created_at),
   },
