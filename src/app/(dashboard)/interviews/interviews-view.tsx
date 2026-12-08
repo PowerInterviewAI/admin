@@ -101,7 +101,8 @@ function buildColumns(
     {
       accessorKey: "user_agent",
       header: "Device",
-      cell: ({ row }) => <DeviceLabel userAgent={row.original.user_agent} />,
+      // A row recorded before the backend wrote a user agent: no data, like the IP beside it.
+      cell: ({ row }) => <DeviceLabel userAgent={row.original.user_agent} fallback="-" />,
     },
     {
       accessorKey: "sockets",

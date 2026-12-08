@@ -313,7 +313,11 @@ export async function updateUser(
     // What the account is stored as after this save, for the audit rows: never an address that was
     // not written.
     let emailNow: string | null = emailWrite === "main" ? fields.email : stored;
-    let emailError: string | null = null;
+    // An email the save left alone because the stored one could not be read is said, not dropped
+    // under a plain "User updated".
+    let emailError: string | null = emailUnreadable
+      ? "Saved, but the email was not changed: the current one could not be read. Try again."
+      : null;
     if (emailWrite === "normalise" || emailWrite === "unknown") {
       const emailPatch = { email: fields.email, email_canonical: canonicalEmail(fields.email) };
       try {
