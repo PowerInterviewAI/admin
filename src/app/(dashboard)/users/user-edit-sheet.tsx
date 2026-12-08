@@ -232,7 +232,8 @@ function UserEditForm({ user, onClose }: { user: UserRow; onClose: () => void })
         toast.error(result.error);
         return;
       }
-      toast.success("User updated");
+      if ("warning" in result && result.warning) toast.warning(result.warning);
+      else toast.success("User updated");
       onClose();
     });
   });

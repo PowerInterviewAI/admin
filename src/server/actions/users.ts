@@ -13,6 +13,7 @@ import { AppError, notFound } from "@/server/errors";
 import {
   deleteById,
   deleteMany,
+  findMany,
   findOne,
   insertDocument,
   updateById,
@@ -75,17 +76,22 @@ async function withStaleClaimRetry<T>(patch: Record<string, unknown>, write: () 
 async function releaseStaleClaims(canonical: string): Promise<boolean> {
   const users = getCollection(COLLECTIONS.users);
   let released = false;
-  let holders;
+  let holders: { _id: string; email?: string | null }[];
   try {
-    holders = await users
-      .find({ email_canonical: canonical, mailbox_claim: true }, { projection: { email: 1 } })
-      .toArray();
+    holders = await findMany({
+      collection: COLLECTIONS.users,
+      schema: holderSchema,
+      filter: { email_canonical: canonical, mailbox_claim: true },
+      projection: { email: 1 },
+      sort: { _id: 1 },
+      limit: 50,
+    });
   } catch (error) {
     console.warn("Could not read stale mailbox claims:", error);
     return false;
   }
-  for (const holder of holders) {
-    const email = holder.email;
+  for (const { _id, email } of holders) {
+    const holder = { _id: toObjectId(_id) };
     try {
       if (typeof email !== "string") {
         const result = await users.updateOne(
@@ -119,6 +125,28 @@ async function releaseStaleClaims(canonical: string): Promise<boolean> {
 
 const DUPLICATE_KEY = 11000;
 
+// Narrow, so a drifted document still reads: only what the claim release and the email checks use.
+const holderSchema = z.object({ _id: z.string(), email: z.string().nullish() });
+const storedEmailSchema = z.object({ email: z.string().nullish() });
+
+/**
+ * Another account stored as this address in another case. The unique email index is
+ * case-sensitive and an unclaimed account is outside the mailbox index, so neither refuses it, but
+ * the backend signs in case-blind and would then find the wrong account for one of the two.
+ */
+async function caseVariantOwner(userId: string, email: string): Promise<boolean> {
+  const escaped = email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const owners = await findMany({
+    collection: COLLECTIONS.users,
+    schema: holderSchema,
+    filter: { _id: { $ne: toObjectId(userId) }, email: { $regex: `^${escaped}$`, $options: "i" } },
+    projection: { email: 1 },
+    sort: { _id: 1 },
+    limit: 1,
+  });
+  return owners.length > 0;
+}
+
 /**
  * `expectedExpiresAt` is the end date the sheet opened with. A new end date is written only if
  * that is still the stored one, or a pass that landed meanwhile would be erased.
@@ -127,7 +155,7 @@ export async function updateUser(
   userId: string,
   input: unknown,
   expectedExpiresAt?: unknown,
-): Promise<ActionResult> {
+): Promise<ActionResult & { warning?: string }> {
   const denied = await denyUnless("users:write");
   if (denied) return denied;
 
@@ -165,8 +193,14 @@ export async function updateUser(
     // the admin changed it must not depend on unrelated fields.
     const storedEmail = previous
       ? previous.email
-      : (await getCollection(COLLECTIONS.users).findOne({ _id: toObjectId(userId) }, { projection: { email: 1 } }))
-          ?.email;
+      : (
+          await findOne({
+            collection: COLLECTIONS.users,
+            schema: storedEmailSchema,
+            filter: { _id: toObjectId(userId) },
+            projection: { email: 1 },
+          })
+        )?.email;
     const stored = typeof storedEmail === "string" ? storedEmail : null;
     let emailWrite: "none" | "main" | "normalise" | "unknown" = "main";
     if (stored === null) {
@@ -175,6 +209,7 @@ export async function updateUser(
       emailWrite = stored === fields.email ? "none" : "normalise";
     }
     if (emailWrite === "main") {
+      if (await caseVariantOwner(userId, fields.email)) return failed("Another user already uses that email");
       patch.email_canonical = canonicalEmail(fields.email);
     } else {
       delete patch.email;
@@ -198,7 +233,9 @@ export async function updateUser(
       await withStaleClaimRetry(patch, () => updateById(COLLECTIONS.users, userId, patch, "user"));
     }
 
-    let emailNow = emailWrite === "main" ? fields.email : stored ?? fields.email;
+    // What the account is stored as after this save, for the audit rows: never an address that was
+    // not written.
+    let emailNow = emailWrite === "main" ? fields.email : (stored ?? "");
     let emailError: string | null = null;
     if (emailWrite === "normalise" || emailWrite === "unknown") {
       const emailPatch = { email: fields.email, email_canonical: canonicalEmail(fields.email) };
@@ -223,8 +260,10 @@ export async function updateUser(
       await recordSubscriptionAdjusted(userId, emailNow, previous.subscription_expires_at, nextExpiresAt);
     }
     if (emailError) {
+      // A success with a warning, not a failure: the rest of the save landed, and a failure would
+      // keep the sheet open on the expiry it opened with, so the next save would be refused.
       refresh();
-      return failed(emailError);
+      return { ok: true, warning: emailError };
     }
   } catch (error) {
     return failed(error instanceof AppError ? error.message : "Could not update this user");
