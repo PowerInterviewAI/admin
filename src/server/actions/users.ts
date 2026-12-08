@@ -79,11 +79,11 @@ async function withStaleClaimRetry<T>(patch: Record<string, unknown>, write: () 
 async function releaseStaleClaims(canonical: string): Promise<boolean> {
   const users = getCollection(COLLECTIONS.users);
   let released = false;
-  let holders: { _id: string; email?: string | null }[];
+  let holders: { _id: string; email?: unknown }[];
   try {
     holders = await findMany({
       collection: COLLECTIONS.users,
-      schema: holderSchema,
+      schema: staleHolderSchema,
       filter: { email_canonical: canonical, mailbox_claim: true },
       projection: { email: 1 },
       sort: { _id: 1 },
@@ -130,6 +130,30 @@ const DUPLICATE_KEY = 11000;
 
 // Narrow, so a drifted document still reads: only what the claim release and the email checks use.
 const holderSchema = z.object({ _id: z.string(), email: z.string().nullish() });
+// The claim release must read a holder whatever its email has drifted to: that holder is exactly the
+// stale one to release, and a parse failure would leave the save refused.
+const staleHolderSchema = z.object({ _id: z.string(), email: z.unknown() });
+
+/**
+ * A claimed account other than this one on the same inbox (`a.b+x@gmail.com` and `ab@gmail.com`).
+ * The mailbox index only refuses a write that itself carries a claim, so an unclaimed account
+ * (admin-created, or registered before the check) could otherwise be put on another user's inbox.
+ * Only a claim whose stored email still reduces to that inbox counts: a stale one is released.
+ */
+async function claimedInboxOwner(userId: string, email: string): Promise<boolean> {
+  const canonical = canonicalEmail(email);
+  const holders = await findMany({
+    collection: COLLECTIONS.users,
+    schema: staleHolderSchema,
+    filter: { _id: { $ne: toObjectId(userId) }, email_canonical: canonical, mailbox_claim: true },
+    projection: { email: 1 },
+    sort: { _id: 1 },
+    limit: 10,
+  });
+  return holders.some((h) => typeof h.email === "string" && canonicalEmail(h.email) === canonical);
+}
+
+const SAME_INBOX = "That address reaches the same inbox as another user's account";
 const storedEmailSchema = z.object({ email: z.unknown() });
 
 // The backend's `EMAIL_CASE_INSENSITIVE`, so this check finds exactly the accounts its case-blind
@@ -227,6 +251,7 @@ export async function updateUser(
     }
     if (emailWrite === "main") {
       if (await caseVariantOwner(userId, fields.email)) return failed("Another user already uses that email");
+      if (await claimedInboxOwner(userId, fields.email)) return failed(SAME_INBOX);
       patch.email_canonical = canonicalEmail(fields.email);
     } else {
       delete patch.email;
@@ -259,6 +284,9 @@ export async function updateUser(
       try {
         if (emailWrite === "unknown" && (await caseVariantOwner(userId, fields.email))) {
           throw new AppError("conflict", "Another user already uses that email");
+        }
+        if (emailWrite === "unknown" && (await claimedInboxOwner(userId, fields.email))) {
+          throw new AppError("conflict", SAME_INBOX);
         }
         await withStaleClaimRetry(emailPatch, () => updateById(COLLECTIONS.users, userId, emailPatch, "user"));
         emailNow = fields.email;

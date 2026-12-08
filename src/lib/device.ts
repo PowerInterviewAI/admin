@@ -92,10 +92,10 @@ export function parseDevice(
   if (/\b(Win64|x64|x86_64)\b/.test(ua)) arch = "x64";
   else if (/\b(arm64|aarch64)\b/i.test(ua)) arch = "arm64";
 
-  // Electron's default user agent carries the program's own name; any other Electron program
-  // (an API client, another desktop app) is not this app.
   // Electron's default user agent names the program and its own version (`power-interview-ai/1.9.2`).
   const olderVersion = /power[ -]?interview[^/\s]*\/(\d\S*)/i.exec(ua)?.[1] ?? null;
+  // Only with this app's name: any other Electron program (an API client, another desktop app) is
+  // not this app.
   const source: DeviceSource =
     /Electron\//.test(ua) && /power[ -]?interview/i.test(ua)
     ? "older-app"
