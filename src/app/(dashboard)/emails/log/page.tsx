@@ -1,11 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { History, PenLine } from "lucide-react";
-
 import { ListSummary, shareOf } from "@/components/list-summary";
-import { LinkPending } from "@/components/navigation-progress";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
 import { formatDate, formatNumber } from "@/lib/format";
 import {
   countActiveFilters,
@@ -20,7 +15,7 @@ import {
 
 import { EmailLogView } from "./email-log-view";
 
-export const metadata: Metadata = { title: "Email log" };
+export const metadata: Metadata = { title: "Sent emails" };
 
 export default async function EmailLogPage({ searchParams }: PageProps<"/emails/log">) {
   const params = parseSearchParams(emailLogSearchParamsSchema, await searchParams);
@@ -38,25 +33,11 @@ export default async function EmailLogPage({ searchParams }: PageProps<"/emails/
   return (
     <div className="flex flex-col">
       <PageHeader
-        title="Email log"
+        title="Sent emails"
         // Every refresh scans a year of mail for the summary and the tab counts; sent mail does
         // not need watching the way a running campaign does. Refresh by hand.
         autoRefresh={false}
-        description="Every email sent to a user, from sign-up codes and payment notices to campaigns, and whether the mail server accepted it."
-        actions={
-          <>
-            <Button variant="outline" nativeButton={false} render={<Link href="/emails" />}>
-              <PenLine data-icon="inline-start" />
-              Compose
-              <LinkPending />
-            </Button>
-            <Button variant="outline" nativeButton={false} render={<Link href="/emails/history" />}>
-              <History data-icon="inline-start" />
-              History
-              <LinkPending />
-            </Button>
-          </>
-        }
+        description="Every email that went to a user: notifications like sign-up codes and payment receipts, campaign emails, and test sends. Click one to read it."
       />
 
       <ListSummary

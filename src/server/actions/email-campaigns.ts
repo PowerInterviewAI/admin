@@ -6,7 +6,6 @@ import { after } from "next/server";
 import { type ActionData, type ActionResult, failed, ok, succeeded } from "@/lib/action-result";
 import { greetingName, renderEmailHtml } from "@/lib/email/template";
 import {
-  type EmailCampaign,
   type EmailCampaignProgress,
   type RecipientOption,
   emailCampaignInputSchema,
@@ -39,7 +38,6 @@ import {
   verifyTransport,
 } from "@/server/email/transport";
 import { AppError, describeWriteError, notFound } from "@/server/errors";
-import { getEmailCampaign } from "@/server/queries/email-campaigns";
 import {
   type EmailRecipient,
   dedupeByEmail,
@@ -416,21 +414,5 @@ export async function getCampaignsProgress(
     return succeeded(docs.map((doc) => toProgress(doc, timeoutMs)));
   } catch (error) {
     return failed(error instanceof AppError ? error.message : "Could not read these campaigns");
-  }
-}
-
-/** Loads one campaign with its full delivery log, for the history table's detail dialog. */
-export async function loadEmailCampaign(
-  campaignId: string,
-): Promise<ActionData<EmailCampaign>> {
-  const denied = await denyUnless("emails:send");
-  if (denied) return denied;
-
-  try {
-    const campaign = await getEmailCampaign(campaignId);
-    if (!campaign) throw notFound("campaign");
-    return succeeded(campaign);
-  } catch (error) {
-    return failed(error instanceof AppError ? error.message : "Could not read this campaign");
   }
 }

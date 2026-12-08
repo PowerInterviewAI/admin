@@ -119,8 +119,8 @@ export const CAMPAIGNS_TABS: readonly ListTab<EmailCampaignsSearchParams>[] = [
 
 export const EMAIL_LOG_TABS: readonly ListTab<EmailLogSearchParams>[] = [
   { value: "all", label: "All", patch: {} },
-  { value: "transactional", label: "Transactional", patch: { source: "backend" } },
-  { value: "campaigns", label: "Campaigns", patch: { source: "campaign" } },
+  { value: "transactional", label: "Notifications", patch: { source: "backend" } },
+  { value: "campaigns", label: "Campaign emails", patch: { source: "campaign" } },
   // Source only, so the Status filter in the filter row combines with any tab rather than being
   // cleared by one; the source has no filter of its own for the same reason.
   { value: "tests", label: "Test sends", patch: { source: "test" } },

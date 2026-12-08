@@ -49,7 +49,8 @@ export type EmailLogSource = z.infer<typeof emailLogSourceSchema>;
 export type EmailLogRowSource = EmailLogSource | "other";
 
 export const EMAIL_LOG_SOURCE_LABELS: Record<EmailLogRowSource, string> = {
-  backend: "Transactional",
+  // Sign-up codes, payment receipts, expiry alerts: what an admin calls notifications.
+  backend: "Notification",
   campaign: "Campaign",
   test: "Test send",
   other: "Other",

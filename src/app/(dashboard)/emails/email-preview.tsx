@@ -47,7 +47,7 @@ export function EmailPreview({
       <CardHeader className="border-b pb-4">
         <CardTitle>Preview</CardTitle>
         <CardDescription>
-          Rendered through the same layout the product&apos;s transactional mail uses.
+          Rendered through the same layout the product&apos;s notification emails use.
         </CardDescription>
         <CardAction>
           <div className="flex items-center gap-1 rounded-lg border p-0.5">
@@ -257,7 +257,7 @@ export function PreviewFrame({
 }: {
   html: string;
   width: number;
-  /** Height override, for the shorter frame the campaign detail dialog has room for. */
+  /** Height override, for the campaign page and the sent-email dialog. */
   className?: string;
   /**
    * For mail someone else sent (the email log): opening it must not fire its tracking pixels,

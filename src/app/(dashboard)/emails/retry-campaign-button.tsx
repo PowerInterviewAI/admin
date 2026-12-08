@@ -25,7 +25,7 @@ function recipients(count: number): string {
 
 /**
  * Re-sends to the rows a campaign has not reached, behind the same kind of confirmation a send has:
- * a retry is real mail to real inboxes, and one click on a button in a history dialog should not be
+ * a retry is real mail to real inboxes, and one click on a button on a campaign page should not be
  * enough to start it.
  *
  * `onConfirm` resolves whether the retry started, so the dialog closes on success and stays open

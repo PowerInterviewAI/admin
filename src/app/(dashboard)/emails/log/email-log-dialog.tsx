@@ -72,6 +72,15 @@ export function EmailLogDialog({
 
             <div className="flex flex-wrap items-center gap-2">
               <EmailLogStatusBadge status={log.status} />
+              {log.source === "campaign" && log.campaign_id && log.status !== "failed" && (
+                <Link
+                  href={`/emails/history/${log.campaign_id}`}
+                  className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                >
+                  Open the campaign
+                  <LinkPending />
+                </Link>
+              )}
             </div>
 
             <div className="grid min-w-0 grid-cols-1 gap-3 text-sm sm:grid-cols-2">
@@ -88,16 +97,14 @@ export function EmailLogDialog({
 
             {log.status === "failed" && log.source === "campaign" && (
               <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
-                A later Retry may have reached this recipient. Check the campaign in{" "}
+                A later Retry may have reached this recipient. Check{" "}
                 <Link
                   href={
-                    log.campaign_id
-                      ? `/emails/history?campaign=${log.campaign_id}`
-                      : "/emails/history"
+                    log.campaign_id ? `/emails/history/${log.campaign_id}` : "/emails/history"
                   }
                   className="underline underline-offset-4"
                 >
-                  History
+                  {log.campaign_id ? "the campaign" : "Campaigns"}
                   <LinkPending />
                 </Link>
                 {" "}before sending it again.
