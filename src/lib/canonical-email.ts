@@ -63,18 +63,29 @@ const DOMAIN_FAMILIES: Record<string, string> = {
  * trial) on one inbox, so an admin edit to `email` has to move it too. The backend also re-derives
  * it every few minutes, which corrects anything this misses.
  *
- * Lowercased but not trimmed, like the backend; the edit schema trims the address before it gets
- * here. A trailing root dot is dropped from any domain.
+ * Trimmed and lowercased like every stored address; quotes around the local part and a trailing
+ * root dot are dropped, since mail to those still reaches the bare address.
  */
 export function canonicalEmail(email: string): string {
-  const lowered = email.toLowerCase();
+  const lowered = email.trim().toLowerCase();
   const at = lowered.lastIndexOf("@");
   if (at <= 0) return lowered;
   let local = lowered.slice(0, at);
   let domain = lowered.slice(at + 1);
+  if (local.startsWith('"') && local.endsWith('"') && local.replaceAll('"', "")) {
+    local = local.replace(/^"+|"+$/g, "");
+  }
   if (domain.endsWith(".")) domain = domain.slice(0, -1);
-  if (PLUS_TAG_DOMAINS.has(domain)) local = local.split("+", 1)[0] || local;
-  if (GMAIL_DOMAINS.has(domain)) local = local.replaceAll(".", "") || local;
   domain = DOMAIN_FAMILIES[domain] ?? domain;
+  if (PLUS_TAG_DOMAINS.has(domain)) local = local.split("+", 1)[0] || local;
+  if (domain === "gmail.com") {
+    local = local.replaceAll(".", "") || local;
+  } else if (domain === "proton.me") {
+    // Proton ignores periods, hyphens and underscores in a username.
+    local = local.replace(/[._-]/g, "") || local;
+  } else if (domain === "yandex.com") {
+    // Yandex treats a period and a hyphen in a login as the same character.
+    local = local.replaceAll(".", "-");
+  }
   return `${local}@${domain}`;
 }
