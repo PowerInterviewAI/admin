@@ -32,8 +32,9 @@ import { hashPassword } from "@/server/password";
 const auditedFieldsSchema = z.object({
   credits: z.number().int(),
   subscription_expires_at: z.number().int().nullish().default(null),
-  // Nullish: this read must survive a drifted document, and a null email must not cost the audit.
-  email: z.string().nullish(),
+  // Unknown: this read must survive a drifted email (null, a number, an object) without costing the
+  // audit; it is narrowed where it is used.
+  email: z.unknown(),
 });
 
 type AuditedFields = z.infer<typeof auditedFieldsSchema>;
@@ -57,7 +58,9 @@ const expectedExpirySchema = z.number().int().nullable().optional();
  * claim and runs it once more. The backend's partial unique index reads the stored
  * `email_canonical`, which an account keeps after its email moves until the backend re-derives
  * it (every ten minutes or so); without this an admin putting a freed address on another user is
- * told it is taken and loses the save. Mirrors the backend's `UserCRUD.update`.
+ * told it is taken and loses the save. Lighter than the backend's `UserCRUD.update`: a holder whose
+ * corrected value collides with another claim is only suspended here, not chased down the chain and
+ * restored, and the backend's canonical pass (every ten minutes or so) restores it.
  */
 async function withStaleClaimRetry<T>(patch: Record<string, unknown>, write: () => Promise<T>): Promise<T> {
   try {
@@ -127,7 +130,13 @@ const DUPLICATE_KEY = 11000;
 
 // Narrow, so a drifted document still reads: only what the claim release and the email checks use.
 const holderSchema = z.object({ _id: z.string(), email: z.string().nullish() });
-const storedEmailSchema = z.object({ email: z.string().nullish() });
+const storedEmailSchema = z.object({ email: z.unknown() });
+
+// The backend's `EMAIL_CASE_INSENSITIVE`, so this check finds exactly the accounts its case-blind
+// sign-in would, through the same index.
+const EMAIL_CASE_INSENSITIVE = { locale: "en", strength: 2 } as const;
+// Collation-equal spellings read per check: strength 2 ignores more than case.
+const CASE_VARIANT_LIMIT = 10;
 
 /**
  * Another account stored as this address in another case. The unique email index is
@@ -135,16 +144,18 @@ const storedEmailSchema = z.object({ email: z.string().nullish() });
  * the backend signs in case-blind and would then find the wrong account for one of the two.
  */
 async function caseVariantOwner(userId: string, email: string): Promise<boolean> {
-  const escaped = email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const owners = await findMany({
+  const lowered = email.toLowerCase();
+  const candidates = await findMany({
     collection: COLLECTIONS.users,
     schema: holderSchema,
-    filter: { _id: { $ne: toObjectId(userId) }, email: { $regex: `^${escaped}$`, $options: "i" } },
+    filter: { _id: { $ne: toObjectId(userId) }, email: lowered },
     projection: { email: 1 },
     sort: { _id: 1 },
-    limit: 1,
+    limit: CASE_VARIANT_LIMIT,
+    collation: EMAIL_CASE_INSENSITIVE,
   });
-  return owners.length > 0;
+  // Strength 2 also equates `ss` with the German sharp s; only a case-only match is a twin.
+  return candidates.some((c) => typeof c.email === "string" && c.email.toLowerCase() === lowered);
 }
 
 /**
@@ -191,9 +202,10 @@ export async function updateUser(
     // backend's signup duplicate check reads it.
     // When the audited read failed (a drifted document), the email alone is read: deciding whether
     // the admin changed it must not depend on unrelated fields.
-    const storedEmail = previous
-      ? previous.email
-      : (
+    let storedEmail: unknown = previous?.email;
+    if (!previous) {
+      try {
+        storedEmail = (
           await findOne({
             collection: COLLECTIONS.users,
             schema: storedEmailSchema,
@@ -201,6 +213,11 @@ export async function updateUser(
             projection: { email: 1 },
           })
         )?.email;
+      } catch (error) {
+        // Unreadable: the change is written on its own below, never a failed save.
+        console.warn(`Could not read the email of user ${userId}:`, error);
+      }
+    }
     const stored = typeof storedEmail === "string" ? storedEmail : null;
     let emailWrite: "none" | "main" | "normalise" | "unknown" = "main";
     if (stored === null) {
@@ -240,6 +257,9 @@ export async function updateUser(
     if (emailWrite === "normalise" || emailWrite === "unknown") {
       const emailPatch = { email: fields.email, email_canonical: canonicalEmail(fields.email) };
       try {
+        if (emailWrite === "unknown" && (await caseVariantOwner(userId, fields.email))) {
+          throw new AppError("conflict", "Another user already uses that email");
+        }
         await withStaleClaimRetry(emailPatch, () => updateById(COLLECTIONS.users, userId, emailPatch, "user"));
         emailNow = fields.email;
       } catch (error) {
