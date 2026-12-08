@@ -30,6 +30,7 @@ import { hashPassword } from "@/server/password";
 const auditedFieldsSchema = z.object({
   credits: z.number().int(),
   subscription_expires_at: z.number().int().nullish().default(null),
+  email: z.string().optional(),
 });
 
 type AuditedFields = z.infer<typeof auditedFieldsSchema>;
@@ -84,8 +85,18 @@ export async function updateUser(
       ...fields
     } = parsed.data;
     const patch: Record<string, unknown> = { ...fields };
-    // Kept in step with `email`: the backend's signup duplicate check reads it.
-    patch.email_canonical = canonicalEmail(fields.email);
+    // The sheet always submits the email, lowercased by the schema. When it differs from the
+    // stored one only by case, the main write leaves it out and a separate write below lowercases
+    // it: a lowercase twin would make the unique email index refuse it, and that must not lose the
+    // rest of the save. When it is written, `email_canonical` moves with it: the backend's signup
+    // duplicate check reads it.
+    let lowercaseEmail = false;
+    if (previous?.email !== undefined && previous.email.toLowerCase() === fields.email) {
+      delete patch.email;
+      lowercaseEmail = previous.email !== fields.email;
+    } else {
+      patch.email_canonical = canonicalEmail(fields.email);
+    }
     if (nextRole !== undefined) patch.role = nextRole;
     if (nextCredits !== undefined) patch.credits = nextCredits;
     if (nextExpiresAt !== undefined) patch.subscription_expires_at = nextExpiresAt;
@@ -107,6 +118,21 @@ export async function updateUser(
       }
     } else {
       await updateById(COLLECTIONS.users, userId, patch, "user");
+    }
+
+    // Login lowercases what is typed and matches exactly, so a mixed-case address cannot sign in.
+    // Best-effort: refused when a lowercase twin exists, which an admin resolves by hand.
+    if (lowercaseEmail) {
+      try {
+        await updateById(
+          COLLECTIONS.users,
+          userId,
+          { email: fields.email, email_canonical: canonicalEmail(fields.email) },
+          "user",
+        );
+      } catch (error) {
+        console.warn(`Could not lowercase the email of user ${userId}:`, error);
+      }
     }
 
     if (previous && nextCredits !== undefined && previous.credits !== nextCredits) {

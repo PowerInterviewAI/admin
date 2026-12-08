@@ -37,7 +37,9 @@ export function describeWriteError(error: unknown, what: string): AppError {
 
   if (error instanceof MongoServerError && error.code === DUPLICATE_KEY) {
     const field = Object.keys((error.keyValue as Record<string, unknown> | undefined) ?? {})[0];
-    const label = field ? field.replace(/_/g, " ") : "value";
+    // `email_canonical` is the backend's mailbox key (one account per inbox); to an admin it is
+    // the email that is taken, not an internal field name.
+    const label = field === "email_canonical" ? "email" : field ? field.replace(/_/g, " ") : "value";
     return new AppError("conflict", `Another ${what} already uses that ${label}`);
   }
 
