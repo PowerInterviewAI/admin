@@ -7,7 +7,7 @@ import { type ActionResult, failed, ok } from "@/lib/action-result";
 import { canonicalEmail } from "@/lib/canonical-email";
 import { type User, userPasswordSchema, userPatchSchema, userSchema } from "@/lib/schemas/user";
 import { denyUnless } from "@/server/auth/guard";
-import { COLLECTIONS, toObjectId } from "@/server/db";
+import { COLLECTIONS, getCollection, toObjectId } from "@/server/db";
 import { AppError, notFound } from "@/server/errors";
 import {
   deleteById,
@@ -30,7 +30,8 @@ import { hashPassword } from "@/server/password";
 const auditedFieldsSchema = z.object({
   credits: z.number().int(),
   subscription_expires_at: z.number().int().nullish().default(null),
-  email: z.string().optional(),
+  // Nullish: this read must survive a drifted document, and a null email must not cost the audit.
+  email: z.string().nullish(),
 });
 
 type AuditedFields = z.infer<typeof auditedFieldsSchema>;
@@ -48,6 +49,57 @@ async function readPrevious(userId: string): Promise<AuditedFields | null> {
 }
 
 const expectedExpirySchema = z.number().int().nullable().optional();
+
+/**
+ * Runs `write`, and when it is refused on a mailbox that a stale claim still holds, releases the
+ * claim and runs it once more. The backend's partial unique index reads the stored
+ * `email_canonical`, which an account keeps after its email moves until the backend re-derives
+ * it (every ten minutes or so); without this an admin putting a freed address on another user is
+ * told it is taken and loses the save. Mirrors the backend's `UserCRUD.update`.
+ */
+async function withStaleClaimRetry(patch: Record<string, unknown>, write: () => Promise<void>): Promise<void> {
+  try {
+    await write();
+  } catch (error) {
+    const canonical = patch.email_canonical;
+    if (!(error instanceof AppError) || error.code !== "conflict" || typeof canonical !== "string") throw error;
+    if (!(await releaseStaleClaims(canonical))) throw error;
+    await write();
+  }
+}
+
+async function releaseStaleClaims(canonical: string): Promise<boolean> {
+  const users = getCollection(COLLECTIONS.users);
+  let released = false;
+  const holders = await users
+    .find({ email_canonical: canonical, mailbox_claim: true }, { projection: { email: 1 } })
+    .toArray();
+  for (const holder of holders) {
+    const email = holder.email;
+    if (typeof email !== "string") {
+      const result = await users.updateOne(
+        { _id: holder._id, email },
+        { $unset: { email_canonical: "", mailbox_claim: "" } },
+      );
+      released ||= result.modifiedCount > 0;
+      continue;
+    }
+    const current = canonicalEmail(email);
+    if (current === canonical) continue;
+    try {
+      const result = await users.updateOne({ _id: holder._id, email }, { $set: { email_canonical: current } });
+      released ||= result.modifiedCount > 0;
+    } catch {
+      // Its own mailbox is claimed by another account: suspend this claim, as the backend does.
+      const result = await users.updateOne(
+        { _id: holder._id, email },
+        { $set: { email_canonical: current, mailbox_claim: false } },
+      );
+      released ||= result.modifiedCount > 0;
+    }
+  }
+  return released;
+}
 
 /**
  * `expectedExpiresAt` is the end date the sheet opened with. A new end date is written only if
@@ -85,17 +137,23 @@ export async function updateUser(
       ...fields
     } = parsed.data;
     const patch: Record<string, unknown> = { ...fields };
-    // The sheet always submits the email, lowercased by the schema. When it differs from the
-    // stored one only by case, the main write leaves it out and a separate write below lowercases
-    // it: a lowercase twin would make the unique email index refuse it, and that must not lose the
-    // rest of the save. When it is written, `email_canonical` moves with it: the backend's signup
-    // duplicate check reads it.
-    let lowercaseEmail = false;
-    if (previous?.email !== undefined && previous.email.toLowerCase() === fields.email) {
-      delete patch.email;
-      lowercaseEmail = previous.email !== fields.email;
-    } else {
+    // The sheet always submits the email, trimmed and lowercased by the schema. It goes in the main
+    // write only when the admin changed it. A case or whitespace difference is normalised in a
+    // separate best-effort write (a lowercase twin would make the unique index refuse it, and that
+    // must not lose the rest of the save); when the stored email could not be read, the change is
+    // written separately too and reported if it fails. `email_canonical` moves with it: the
+    // backend's signup duplicate check reads it.
+    const stored = typeof previous?.email === "string" ? previous.email : null;
+    let emailWrite: "none" | "main" | "normalise" | "unknown" = "main";
+    if (!previous || stored === null) {
+      emailWrite = "unknown";
+    } else if (stored.trim().toLowerCase() === fields.email) {
+      emailWrite = stored === fields.email ? "none" : "normalise";
+    }
+    if (emailWrite === "main") {
       patch.email_canonical = canonicalEmail(fields.email);
+    } else {
+      delete patch.email;
     }
     if (nextRole !== undefined) patch.role = nextRole;
     if (nextCredits !== undefined) patch.credits = nextCredits;
@@ -117,29 +175,31 @@ export async function updateUser(
         );
       }
     } else {
-      await updateById(COLLECTIONS.users, userId, patch, "user");
+      await withStaleClaimRetry(patch, () => updateById(COLLECTIONS.users, userId, patch, "user"));
     }
 
-    // Login lowercases what is typed and matches exactly, so a mixed-case address cannot sign in.
-    // Best-effort: refused when a lowercase twin exists, which an admin resolves by hand.
-    if (lowercaseEmail) {
+    let emailNow = emailWrite === "main" ? fields.email : stored ?? fields.email;
+    if (emailWrite === "normalise" || emailWrite === "unknown") {
+      const emailPatch = { email: fields.email, email_canonical: canonicalEmail(fields.email) };
       try {
-        await updateById(
-          COLLECTIONS.users,
-          userId,
-          { email: fields.email, email_canonical: canonicalEmail(fields.email) },
-          "user",
-        );
+        await withStaleClaimRetry(emailPatch, () => updateById(COLLECTIONS.users, userId, emailPatch, "user"));
+        emailNow = fields.email;
       } catch (error) {
-        console.warn(`Could not lowercase the email of user ${userId}:`, error);
+        // Normalising is cosmetic since sign-in finds an address case-blind; a real change is not.
+        if (emailWrite === "unknown") {
+          return failed(
+            `Saved, but the email was not changed: ${error instanceof AppError ? error.message : "it could not be written"}`,
+          );
+        }
+        console.warn(`Could not normalise the email of user ${userId}:`, error);
       }
     }
 
     if (previous && nextCredits !== undefined && previous.credits !== nextCredits) {
-      await recordCreditsAdjusted(userId, parsed.data.email, previous.credits, nextCredits);
+      await recordCreditsAdjusted(userId, emailNow, previous.credits, nextCredits);
     }
     if (previous && nextExpiresAt !== undefined && previous.subscription_expires_at !== nextExpiresAt) {
-      await recordSubscriptionAdjusted(userId, parsed.data.email, previous.subscription_expires_at, nextExpiresAt);
+      await recordSubscriptionAdjusted(userId, emailNow, previous.subscription_expires_at, nextExpiresAt);
     }
   } catch (error) {
     return failed(error instanceof AppError ? error.message : "Could not update this user");
