@@ -6,7 +6,6 @@ import { after } from "next/server";
 import { type ActionData, type ActionResult, failed, ok, succeeded } from "@/lib/action-result";
 import { greetingName, renderEmailHtml } from "@/lib/email/template";
 import {
-  type EmailCampaign,
   type EmailCampaignProgress,
   type RecipientOption,
   emailCampaignInputSchema,

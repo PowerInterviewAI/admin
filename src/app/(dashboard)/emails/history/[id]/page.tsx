@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/page-header";
 import { objectIdSchema } from "@/lib/schemas/common";
 import { EMAIL_AUDIENCE_LABELS, isCampaignLive } from "@/lib/schemas/email";
 import { formatDate, titleCase } from "@/lib/format";
+import { campaignsListHref } from "@/lib/search-params";
 import { describeEmailSetup } from "@/server/email/transport";
 import { getEmailCampaignDetail } from "@/server/queries/email-campaigns";
 
@@ -15,8 +16,12 @@ import { CampaignDetailView } from "./campaign-detail-view";
 
 export const metadata: Metadata = { title: "Campaign" };
 
-export default async function CampaignPage({ params }: PageProps<"/emails/history/[id]">) {
+export default async function CampaignPage({
+  params,
+  searchParams,
+}: PageProps<"/emails/history/[id]">) {
   const { id } = await params;
+  const { back } = await searchParams;
   // `toObjectId` throws on a malformed id, which would render the error boundary for what is just a
   // bad link.
   if (!objectIdSchema.safeParse(id).success) notFound();
@@ -31,7 +36,7 @@ export default async function CampaignPage({ params }: PageProps<"/emails/histor
   return (
     <div className="flex flex-col">
       <Link
-        href="/emails/history"
+        href={campaignsListHref(typeof back === "string" ? back : undefined)}
         className="mb-3 flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="size-4" />

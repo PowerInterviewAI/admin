@@ -255,8 +255,9 @@ export function buildQueryString<T extends z.ZodObject>(
 const LAYOUT_KEYS = new Set(["page", "per_page", "sort_by", "sort_dir", "days", "view"]);
 
 /**
- * Keys that open something over the list rather than narrowing it (`campaign`: a dialog). Not a
- * filter, so never counted as one, and not layout either, so clearing the filters drops it.
+ * Keys that point away from the list rather than narrowing it (`campaign`: a pre-campaign-page link,
+ * redirected to that page). Not a filter, so never counted as one, and not layout either, so
+ * clearing the filters drops it.
  */
 const DIALOG_KEYS = new Set(["campaign"]);
 
@@ -283,4 +284,18 @@ export function withoutFilters<T extends Record<string, unknown>>(params: T): Pa
   return Object.fromEntries(
     Object.entries(params).filter(([key]) => key !== "page" && LAYOUT_KEYS.has(key)),
   ) as Partial<T>;
+}
+
+/**
+ * The campaigns list as the admin left it, for a campaign page's way back. The query string arrives
+ * from the URL, so it is parsed through the list's schema and re-serialized rather than echoed: an
+ * unknown or malformed key is dropped instead of being carried into a link.
+ */
+export function campaignsListHref(back: string | undefined): string {
+  if (!back) return "/emails/history";
+  const params = parseSearchParams(
+    emailCampaignsSearchParamsSchema,
+    Object.fromEntries(new URLSearchParams(back)),
+  );
+  return `/emails/history${buildQueryString(emailCampaignsSearchParamsSchema, { ...params, campaign: undefined })}`;
 }

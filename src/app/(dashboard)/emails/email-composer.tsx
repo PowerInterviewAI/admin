@@ -493,88 +493,94 @@ export function EmailComposer({
         </div>
 
         {/* Send sits above the preview rather than under the form, so the button is next to the
-            thing being checked instead of a long scroll below it. */}
+            thing being checked instead of a long scroll below it. On one column the preview comes
+            first, so the email is seen before the button that sends it. Not sticky: `<main>` is
+            `overflow-auto` while the window is what scrolls, so `position: sticky` never engages. */}
         <div className="flex flex-col gap-4">
-          {progress ? (
-            <CampaignProgressCard
-              progress={progress}
-              onRetry={onRetry}
-              onControl={onControl}
-              onDismiss={() => setProgress(null)}
+          <div className="order-2 xl:order-1">
+            {progress ? (
+              <CampaignProgressCard
+                progress={progress}
+                onRetry={onRetry}
+                onControl={onControl}
+                onDismiss={() => setProgress(null)}
+              />
+            ) : (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Send</CardTitle>
+                  <CardDescription>
+                    {recipientCount === 0 ? (
+                      "Pick who gets it under Recipients."
+                    ) : (
+                      <>
+                        Goes to{" "}
+                        <span className="font-medium text-foreground">
+                          {formatNumber(recipientCount)}{" "}
+                          {recipientCount === 1 ? "recipient" : "recipients"}
+                        </span>{" "}
+                        ({EMAIL_AUDIENCE_LABELS[audience].toLowerCase()}).
+                      </>
+                    )}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <FieldGroup>
+                    <Button
+                      size="lg"
+                      className="w-full"
+                      disabled={!canSend || recipientCount === 0 || isStarting}
+                      onClick={onRequestSend}
+                    >
+                      <Send data-icon="inline-start" />
+                      {recipientCount === 0
+                        ? "Send campaign"
+                        : `Send to ${formatNumber(recipientCount)} ${
+                            recipientCount === 1 ? "recipient" : "recipients"
+                          }`}
+                    </Button>
+
+                    <Field className="border-t pt-4">
+                      <FieldLabel htmlFor="campaign-test-address">Send yourself a test first</FieldLabel>
+                      <div className="flex gap-2">
+                        <Input
+                          id="campaign-test-address"
+                          type="email"
+                          placeholder="you@example.com"
+                          autoComplete="off"
+                          value={testAddress}
+                          onChange={(event) => setTestAddress(event.target.value)}
+                          disabled={!canSend}
+                        />
+                        <Button
+                          variant="outline"
+                          className="shrink-0"
+                          disabled={!canSend || !testAddress || isTesting}
+                          onClick={onSendTest}
+                        >
+                          {isTesting ? "Sending..." : "Send test"}
+                        </Button>
+                      </div>
+                      <FieldDescription>
+                        The preview cannot show how every mail app renders it.
+                      </FieldDescription>
+                    </Field>
+                  </FieldGroup>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+
+          <div className="order-1 xl:order-2">
+            <PreviewPane
+              ref={previewRef}
+              control={control}
+              appName={setup.appName}
+              fromName={setup.fromName}
+              fromAddress={setup.fromAddress}
+              year={year}
             />
-          ) : (
-            <Card>
-              <CardHeader>
-                <CardTitle>Send</CardTitle>
-                <CardDescription>
-                  {recipientCount === 0 ? (
-                    "Pick who gets it under Recipients."
-                  ) : (
-                    <>
-                      Goes to{" "}
-                      <span className="font-medium text-foreground">
-                        {formatNumber(recipientCount)}{" "}
-                        {recipientCount === 1 ? "recipient" : "recipients"}
-                      </span>{" "}
-                      ({EMAIL_AUDIENCE_LABELS[audience].toLowerCase()}).
-                    </>
-                  )}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <FieldGroup>
-                  <Button
-                    size="lg"
-                    className="w-full"
-                    disabled={!canSend || recipientCount === 0 || isStarting}
-                    onClick={onRequestSend}
-                  >
-                    <Send data-icon="inline-start" />
-                    {recipientCount === 0
-                      ? "Send campaign"
-                      : `Send to ${formatNumber(recipientCount)} ${
-                          recipientCount === 1 ? "recipient" : "recipients"
-                        }`}
-                  </Button>
-
-                  <Field className="border-t pt-4">
-                    <FieldLabel htmlFor="campaign-test-address">Send yourself a test first</FieldLabel>
-                    <div className="flex gap-2">
-                      <Input
-                        id="campaign-test-address"
-                        type="email"
-                        placeholder="you@example.com"
-                        autoComplete="off"
-                        value={testAddress}
-                        onChange={(event) => setTestAddress(event.target.value)}
-                        disabled={!canSend}
-                      />
-                      <Button
-                        variant="outline"
-                        className="shrink-0"
-                        disabled={!canSend || !testAddress || isTesting}
-                        onClick={onSendTest}
-                      >
-                        {isTesting ? "Sending..." : "Send test"}
-                      </Button>
-                    </div>
-                    <FieldDescription>
-                      The preview cannot show how every mail app renders it.
-                    </FieldDescription>
-                  </Field>
-                </FieldGroup>
-              </CardContent>
-            </Card>
-          )}
-
-          <PreviewPane
-            ref={previewRef}
-            control={control}
-            appName={setup.appName}
-            fromName={setup.fromName}
-            fromAddress={setup.fromAddress}
-            year={year}
-          />
+          </div>
         </div>
       </div>
 

@@ -36,7 +36,7 @@ export default async function EmailHistoryPage({ searchParams }: PageProps<"/ema
     <div className="flex flex-col">
       <PageHeader
         title="Campaigns"
-        description="Every campaign sent from Compose. Open one to see who received it and why any failed."
+        description="Every campaign sent from Compose. Open one to see who it went to and why any failed."
       />
 
       <ListSummary
@@ -51,7 +51,7 @@ export default async function EmailHistoryPage({ searchParams }: PageProps<"/ema
             hint: "Addresses on these send lists",
           },
           {
-            label: "Delivered",
+            label: "Sent",
             value: formatNumber(summary.delivered),
             hint: shareOf(summary.delivered, summary.recipients, "recipients"),
           },

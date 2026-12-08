@@ -10,13 +10,14 @@ import { FilterBar, SearchInput } from "@/components/filters";
 import { usePendingNavigation } from "@/components/navigation-progress";
 import { useLiveCampaigns } from "@/hooks/use-live-campaigns";
 import { useListParams } from "@/hooks/use-list-params";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatNumber } from "@/lib/format";
 import { CAMPAIGNS_TABS, type ListTabCounts } from "@/lib/list-tabs";
 import type { Page } from "@/lib/schemas/common";
 import { EMAIL_AUDIENCE_LABELS, type EmailCampaignRow } from "@/lib/schemas/email";
 import {
   type EmailCampaignsSearchParams,
   PAGE_SIZE,
+  buildQueryString,
   emailCampaignsSearchParamsSchema,
 } from "@/lib/search-params";
 
@@ -45,8 +46,15 @@ const columns: ColumnDef<EmailCampaignRow, unknown>[] = [
   },
   {
     accessorKey: "total",
-    header: "Delivery",
+    header: "Recipients",
     enableSorting: true,
+    cell: ({ row }) => formatNumber(row.original.total),
+  },
+  {
+    // Not sortable: the query has no delivery rate to order by, and sorting this column by list
+    // size would answer a different question than the one the bar asks.
+    id: "delivery",
+    header: "Delivery",
     cell: ({ row }) => (
       <DeliveryProgress
         sent={row.original.sent_count}
@@ -133,7 +141,12 @@ export function CampaignsView({
         columns={columns}
         data={rows}
         getRowId={(row) => row._id}
-        onRowClick={(row) => startOpening(() => router.push(`/emails/history/${row._id}`))}
+        onRowClick={(row) => {
+          // The list's own query rides along so "All campaigns" returns to this search, tab and page.
+          const back = buildQueryString(emailCampaignsSearchParamsSchema, params).slice(1);
+          const href = `/emails/history/${row._id}${back ? `?back=${encodeURIComponent(back)}` : ""}`;
+          startOpening(() => router.push(href));
+        }}
         emptyTitle={activeFilterCount > 0 ? "No matching campaigns" : "No campaigns yet"}
         emptyMessage={
           activeFilterCount > 0

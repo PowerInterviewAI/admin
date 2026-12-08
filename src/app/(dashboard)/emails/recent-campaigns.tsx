@@ -50,7 +50,7 @@ export function RecentCampaigns({ campaigns }: { campaigns: EmailCampaignRow[] }
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <span className="text-xs text-muted-foreground">
-                {formatNumber(campaign.sent_count)} of {formatNumber(campaign.total)} delivered
+                {formatNumber(campaign.sent_count)} of {formatNumber(campaign.total)} sent
               </span>
               <CampaignStatusBadge campaign={campaign} />
             </div>

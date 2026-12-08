@@ -28,15 +28,16 @@ import { RetryCampaignButton } from "../../retry-campaign-button";
 
 type DeliveryFilter = "all" | EmailDelivery["status"];
 
+// "Sent", like the Sent emails page: the mail server accepted it, and a bounce later is not seen.
 const FILTER_LABELS: Record<DeliveryFilter, string> = {
   all: "All",
-  sent: "Delivered",
+  sent: "Sent",
   failed: "Failed",
   pending: "Not sent",
 };
 
 const DELIVERY_STATUS: Record<EmailDelivery["status"], { label: string; className: string }> = {
-  sent: { label: "Delivered", className: "text-emerald-600 dark:text-emerald-400" },
+  sent: { label: "Sent", className: "text-emerald-600 dark:text-emerald-400" },
   failed: { label: "Failed", className: "text-destructive" },
   pending: { label: "Not sent", className: "text-muted-foreground" },
 };
@@ -54,7 +55,8 @@ export function CampaignDetailView({
 }) {
   const router = useRouter();
   // The counters move faster than the page re-renders; the delivery log comes with each render.
-  const [campaign] = useLiveCampaigns([rendered]);
+  const tracked = useMemo(() => [rendered], [rendered]);
+  const [campaign] = useLiveCampaigns(tracked);
 
   const retry = async (): Promise<boolean> => {
     const result = await retryEmailCampaign(campaign._id);
@@ -102,9 +104,12 @@ export function CampaignDetailView({
 
           <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
             <Figure label="Recipients" value={campaign.total} />
-            <Figure label="Delivered" value={campaign.sent_count} />
+            <Figure label="Sent" value={campaign.sent_count} />
             <Figure label="Failed" value={campaign.failed_count} alert={campaign.failed_count > 0} />
-            <Figure label="Not sent yet" value={notSent} />
+            <Figure
+              label={campaign.status === "sending" || campaign.status === "paused" ? "Not sent yet" : "Not sent"}
+              value={notSent}
+            />
           </dl>
 
           {campaign.interrupted && (
@@ -216,16 +221,21 @@ function RecipientList({ recipients }: { recipients: EmailDelivery[] }) {
     return result;
   }, [recipients]);
 
+  // A chip with nothing behind it is hidden, so a filter whose rows all moved on (a retry cleared the
+  // failures, a run sent the last pending row) falls back to All rather than to an empty list with
+  // no chip lit to explain it.
+  const active: DeliveryFilter = filter !== "all" && counts[filter] === 0 ? "all" : filter;
+
   const shown = useMemo(() => {
     const term = query.trim().toLowerCase();
     return recipients.filter(
       (entry) =>
-        (filter === "all" || entry.status === filter) &&
+        (active === "all" || entry.status === active) &&
         (!term ||
           entry.email.toLowerCase().includes(term) ||
           entry.name.toLowerCase().includes(term)),
     );
-  }, [recipients, filter, query]);
+  }, [recipients, active, query]);
 
   return (
     <Card className="gap-0 py-0">
@@ -237,11 +247,11 @@ function RecipientList({ recipients }: { recipients: EmailDelivery[] }) {
               <button
                 key={value}
                 type="button"
-                aria-pressed={filter === value}
+                aria-pressed={active === value}
                 onClick={() => setFilter(value)}
                 className={cn(
                   "rounded-full px-2.5 py-1 tabular-nums transition-colors",
-                  filter === value
+                  active === value
                     ? "bg-primary text-primary-foreground"
                     : "border text-muted-foreground hover:bg-muted",
                 )}
