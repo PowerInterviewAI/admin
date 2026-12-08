@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Search, Users, X } from "lucide-react";
+import { Search, Users, X } from "lucide-react";
 import { useCallback, useRef, useState, useTransition } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -139,12 +139,17 @@ export function RecipientPicker({
                     {audience === "selected" ? (
                       <Checkbox checked={isSelected} tabIndex={-1} className="pointer-events-none" />
                     ) : (
-                      <Check
+                      // A radio dot rather than a check that is invisible until clicked, so the row
+                      // reads as pickable before anything is picked.
+                      <span
+                        aria-hidden
                         className={cn(
-                          "size-4 shrink-0",
-                          isSelected ? "text-primary" : "text-transparent",
+                          "flex size-4 shrink-0 items-center justify-center rounded-full border",
+                          isSelected ? "border-primary" : "border-input",
                         )}
-                      />
+                      >
+                        {isSelected && <span className="size-2 rounded-full bg-primary" />}
+                      </span>
                     )}
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate text-sm font-medium">{option.username}</span>
@@ -161,8 +166,10 @@ export function RecipientPicker({
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         {isSearching ? <Spinner className="size-3" /> : <Users className="size-3" />}
         {audience === "one"
-          ? "Only active users with an email address are listed."
-          : `${formatNumber(selected.length)} selected. Search narrows the list; the top matches are shown.`}
+          ? selected.length === 0
+            ? "Click a user to pick them. Search if they are not in the first matches."
+            : `${selected[0].username || selected[0].email} picked.`
+          : `${formatNumber(selected.length)} selected. Search if someone is not in the first matches.`}
       </p>
     </div>
   );

@@ -11,6 +11,7 @@ import {
   emailCampaignSchema,
   isCampaignInterrupted,
 } from "@/lib/schemas/email";
+import { escapeRegExp } from "@/lib/regex";
 import { type EmailCampaignsSearchParams, PAGE_SIZE } from "@/lib/search-params";
 import { COLLECTIONS, type Document, getCollection, toObjectId } from "@/server/db";
 import { heartbeatTimeoutMs } from "@/server/email/transport";
@@ -27,9 +28,10 @@ function toRow(campaign: EmailCampaign, timeoutMs: number): EmailCampaignRow {
 }
 
 function buildCampaignsFilter(params: EmailCampaignsSearchParams): Filter<Document> {
-  const filter: Filter<Document> = {};
-  if (params.status) filter.status = params.status;
-  return filter;
+  const and: Document[] = [];
+  if (params.status) and.push({ status: params.status });
+  if (params.q) and.push({ subject: new RegExp(escapeRegExp(params.q), "i") });
+  return and.length > 0 ? { $and: and } : {};
 }
 
 export async function listEmailCampaigns(
@@ -93,22 +95,13 @@ export function countCampaignsTabs(params: EmailCampaignsSearchParams) {
   );
 }
 
-/**
- * One campaign as a table row, for a dialog opened by a link. Without the delivery log, like the
- * table's rows: the page re-reads this on every refresh while the link is open, and the dialog
- * loads the log itself, as it does for a clicked row.
- */
-export async function getEmailCampaignRow(campaignId: string): Promise<EmailCampaignRow | null> {
-  const campaign = await findOne({
-    collection: COLLECTIONS.emailCampaigns,
-    schema: emailCampaignSchema,
-    filter: { _id: toObjectId(campaignId) },
-    projection: WITHOUT_RECIPIENTS,
-  });
+/** One campaign with its delivery log, for its own page. */
+export async function getEmailCampaignDetail(campaignId: string): Promise<EmailCampaignRow | null> {
+  const campaign = await getEmailCampaign(campaignId);
   return campaign ? toRow(campaign, heartbeatTimeoutMs()) : null;
 }
 
-/** The full document, delivery log included. Read only when a campaign's detail dialog opens. */
+/** The full document, delivery log included. */
 export async function getEmailCampaign(campaignId: string): Promise<EmailCampaign | null> {
   return findOne({
     collection: COLLECTIONS.emailCampaigns,

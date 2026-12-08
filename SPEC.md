@@ -103,9 +103,11 @@ Composes one announcement and sends it through the same layout the product's tra
 
 Recipients are active users with a non-empty `email`, deduplicated by address. Failures are recorded per recipient and never abort the run.
 
-### Email history (`/emails/history`)
+### Campaigns (`/emails/history`)
 
-Tabs for the three campaign states, over a summary strip carrying the campaign count, how many addresses were on those send lists, and how many were delivered and failed. Paginated, status-filterable table of every campaign sent from here, sortable by recipient count or date. Row click opens the full record: the delivery result for every address, filterable to just the failures, alongside the HTML that was sent.
+The three email pages (Compose, Campaigns, Sent emails) share one tab strip at the top of the section.
+
+Tabs for every campaign status, over a summary strip carrying the campaign count, how many addresses were on those send lists, and how many were delivered and failed. Paginated table of every campaign sent from here, searchable by subject and sortable by recipient count or date, with a delivered / failed bar per row. Row click opens the campaign's own page (`/emails/history/[id]`): status, pause / resume / stop and retry, a progress bar with the counts, and every recipient's result, searchable and filterable to delivered, failed or not sent, alongside a preview and the HTML that was sent.
 
 A campaign whose Node process went away mid-send is shown as **Interrupted** rather than as still sending, decided from a stale heartbeat on `updated_at`.
 

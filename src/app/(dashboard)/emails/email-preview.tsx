@@ -257,7 +257,7 @@ export function PreviewFrame({
 }: {
   html: string;
   width: number;
-  /** Height override, for the shorter frame the campaign detail dialog has room for. */
+  /** Height override, for the campaign page and the sent-email dialog. */
   className?: string;
   /**
    * For mail someone else sent (the email log): opening it must not fire its tracking pixels,

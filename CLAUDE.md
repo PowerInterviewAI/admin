@@ -310,11 +310,19 @@ Three consequences are load-bearing:
 
 Resume sends only the rows still `pending`; failures stay failed until the run ends and Retry is offered. `stopped` is terminal like `completed`, and Retry on it sends to everyone not reached. Both go through the same `claimAndStart` as Retry, so they share the `updated_at` claim and the fresh `run_id`.
 
-The Retry button (`emails/retry-campaign-button.tsx`) is shared by the composer's result card and the history dialog and sits behind an `AlertDialog`, like a send does: it mails real inboxes, and a one-click resend from a history dialog is the wrong default. `EmailCampaignProgress.updated_at` exists for the same transition: `useLiveCampaigns` drops a cached poll result older than the row, or a "completed" reading from before the retry would stop the polling.
+The Retry button (`emails/retry-campaign-button.tsx`) is shared by the composer's result card and the campaign page and sits behind an `AlertDialog`, like a send does: it mails real inboxes, and a one-click resend is the wrong default. `EmailCampaignProgress.updated_at` exists for the same transition: `useLiveCampaigns` drops a cached poll result older than the row, or a "completed" reading from before the retry would stop the polling.
 
 `sendEmail` lets SMTP failures propagate, which is the opposite of what backend and the Python sender do - both swallow every exception into a log line, which is precisely why neither can say afterwards who received a campaign. The runner catches per recipient and records the reason on that recipient's row.
 
 `email_campaigns` is the one collection in this app that backend neither owns nor reads. Test sends stay out of it: recording every draft iteration would bury the real sends in the history table.
+
+### The email section: three tabs and a page per campaign
+
+`/emails` (Compose), `/emails/history` (Campaigns) and `/emails/log` (Sent emails) share `EmailSectionNav`, mounted by `emails/layout.tsx` inside the permission gate, so the three are one section with the same tabs in the same place rather than pages that link to each other from their headers. The URLs kept their old names so existing links and bookmarks still work; the labels are what an admin calls them.
+
+A campaign opens on its own page, `/emails/history/[id]`, not in a dialog. It is server-rendered with the whole delivery log, so the recipient search and the Delivered / Failed / Not sent filters run in the browser over rows already there. While the run is live the page passes `autoRefresh` to `PageHeader`, which re-reads the delivery log every 10 seconds, and `useLiveCampaigns` moves the counters every 5; a finished campaign does neither. The old dialog link `?campaign=<id>` is redirected there by the list page, so a link from before the change still lands on the campaign. A malformed id is a `notFound()` rather than the error boundary, since `toObjectId` throws.
+
+Backend's `source: "backend"` is labelled **Notification** (tab: Notifications), not Transactional: it is what an admin calls a sign-up code or a payment receipt. The stored value and the CSV keep `backend`.
 
 ### The email log is one collection with two writers
 

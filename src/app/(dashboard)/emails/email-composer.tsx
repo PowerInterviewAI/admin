@@ -11,6 +11,7 @@ import {
   TriangleAlert,
   Users,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
@@ -24,6 +25,7 @@ import {
 import { type Control, Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 
+import { LinkPending } from "@/components/navigation-progress";
 import { ReadOnlyNotice } from "@/components/read-only-notice";
 import { useCan } from "@/components/session-context";
 import { Badge } from "@/components/ui/badge";
@@ -180,7 +182,7 @@ export function EmailComposer({
         // An interrupted run never reaches a terminal status of its own, so this is the only exit
         // from the loop for one - without it the tab polls every 1.5s until it is closed.
         if (result.data.interrupted) {
-          toast.error("Sending stopped before it finished. See the history for who was reached.");
+          toast.error("Sending stopped before it finished. Open the campaign to see who was reached.");
           router.refresh();
           return;
         }
@@ -488,7 +490,11 @@ export function EmailComposer({
               </Tabs>
             </CardContent>
           </Card>
+        </div>
 
+        {/* Send sits above the preview rather than under the form, so the button is next to the
+            thing being checked instead of a long scroll below it. */}
+        <div className="flex flex-col gap-4">
           {progress ? (
             <CampaignProgressCard
               progress={progress}
@@ -501,54 +507,66 @@ export function EmailComposer({
               <CardHeader>
                 <CardTitle>Send</CardTitle>
                 <CardDescription>
-                  Test it in a real inbox first. The preview cannot show how a client renders it.
+                  {recipientCount === 0 ? (
+                    "Pick who gets it under Recipients."
+                  ) : (
+                    <>
+                      Goes to{" "}
+                      <span className="font-medium text-foreground">
+                        {formatNumber(recipientCount)}{" "}
+                        {recipientCount === 1 ? "recipient" : "recipients"}
+                      </span>{" "}
+                      ({EMAIL_AUDIENCE_LABELS[audience].toLowerCase()}).
+                    </>
+                  )}
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <FieldGroup>
-                  <Field orientation="responsive">
-                    <Input
-                      type="email"
-                      aria-label="Test address"
-                      placeholder="you@example.com"
-                      autoComplete="off"
-                      value={testAddress}
-                      onChange={(event) => setTestAddress(event.target.value)}
-                      disabled={!canSend}
-                    />
-                    <Button
-                      variant="outline"
-                      className="shrink-0"
-                      disabled={!canSend || !testAddress || isTesting}
-                      onClick={onSendTest}
-                    >
-                      {isTesting ? "Sending..." : "Send test"}
-                    </Button>
-                  </Field>
+                  <Button
+                    size="lg"
+                    className="w-full"
+                    disabled={!canSend || recipientCount === 0 || isStarting}
+                    onClick={onRequestSend}
+                  >
+                    <Send data-icon="inline-start" />
+                    {recipientCount === 0
+                      ? "Send campaign"
+                      : `Send to ${formatNumber(recipientCount)} ${
+                          recipientCount === 1 ? "recipient" : "recipients"
+                        }`}
+                  </Button>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-                    <p className="text-sm text-muted-foreground">
-                      {recipientCount === 0
-                        ? "No recipients picked yet"
-                        : `${formatNumber(recipientCount)} ${
-                            recipientCount === 1 ? "recipient" : "recipients"
-                          } - ${EMAIL_AUDIENCE_LABELS[audience].toLowerCase()}`}
-                    </p>
-                    <Button
-                      disabled={!canSend || recipientCount === 0 || isStarting}
-                      onClick={onRequestSend}
-                    >
-                      <Send data-icon="inline-start" />
-                      Send campaign
-                    </Button>
-                  </div>
+                  <Field className="border-t pt-4">
+                    <FieldLabel htmlFor="campaign-test-address">Send yourself a test first</FieldLabel>
+                    <div className="flex gap-2">
+                      <Input
+                        id="campaign-test-address"
+                        type="email"
+                        placeholder="you@example.com"
+                        autoComplete="off"
+                        value={testAddress}
+                        onChange={(event) => setTestAddress(event.target.value)}
+                        disabled={!canSend}
+                      />
+                      <Button
+                        variant="outline"
+                        className="shrink-0"
+                        disabled={!canSend || !testAddress || isTesting}
+                        onClick={onSendTest}
+                      >
+                        {isTesting ? "Sending..." : "Send test"}
+                      </Button>
+                    </div>
+                    <FieldDescription>
+                      The preview cannot show how every mail app renders it.
+                    </FieldDescription>
+                  </Field>
                 </FieldGroup>
               </CardContent>
             </Card>
           )}
-        </div>
 
-        <div className="xl:sticky xl:top-0">
           <PreviewPane
             ref={previewRef}
             control={control}
@@ -747,7 +765,7 @@ function CampaignProgressCard({
           ? `${formatNumber(notReached)} ${
               notReached === 1 ? "recipient was" : "recipients were"
             } not contacted.`
-          : "The full delivery log is in the campaign history.";
+          : "Open the campaign for who received it and any errors.";
 
   return (
     <Card>
@@ -789,6 +807,15 @@ function CampaignProgressCard({
           {canRetryCampaign(progress) && (
             <RetryCampaignButton campaign={progress} onConfirm={onRetry} />
           )}
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link href={`/emails/history/${progress.id}`} />}
+          >
+            View details
+            <LinkPending />
+          </Button>
           {!isRunning && progress.status !== "paused" && (
             <Button variant="outline" size="sm" onClick={onDismiss}>
               Compose another

@@ -152,8 +152,13 @@ export const interviewsSearchParamsSchema = z.object({
 });
 
 export const emailCampaignsSearchParamsSchema = z.object({
+  /** Matched against the subject. */
+  q: z.string().optional().catch(undefined),
   status: emailCampaignStatusSchema.optional().catch(undefined),
-  /** A campaign whose detail dialog opens with the page, for links from the email log. */
+  /**
+   * Links made before a campaign had its own page (`/emails/history/[id]`) named it here; the list
+   * page redirects them there, so a bookmarked link still lands on the campaign.
+   */
   campaign: objectIdSchema.optional().catch(undefined),
   sort_by: z.enum(["created_at", "total"]).catch("created_at"),
   sort_dir: sortDirSchema.catch("desc"),

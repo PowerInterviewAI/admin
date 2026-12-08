@@ -212,8 +212,12 @@ export function EmailLogView({
         data={page.items}
         getRowId={(row) => row._id}
         onRowClick={(row) => void openLog(row)}
-        emptyTitle="No emails"
-        emptyMessage="No emails match these filters."
+        emptyTitle={activeFilterCount > 0 ? "No matching emails" : "No emails recorded yet"}
+        emptyMessage={
+          activeFilterCount > 0
+            ? "Nothing matches these filters. Clear them to see every email."
+            : "Emails show up here as they are sent, from the backend and from this dashboard."
+        }
         isPending={isPending}
         pagination={pagination}
         sorting={sorting}
