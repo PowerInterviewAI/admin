@@ -1,36 +1,28 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import { useCallback, useMemo, useState, useTransition } from "react";
-import { toast } from "sonner";
+import { useRouter } from "next/navigation";
+import { useMemo, useTransition } from "react";
 
 import { DataTable } from "@/components/data-table";
 import { FilterTabs } from "@/components/filter-tabs";
-import { FilterBar, FilterSelect } from "@/components/filters";
-import { CAMPAIGN_POLL_INTERVAL_MS, useLiveCampaigns } from "@/hooks/use-live-campaigns";
+import { FilterBar, SearchInput } from "@/components/filters";
+import { usePendingNavigation } from "@/components/navigation-progress";
+import { useLiveCampaigns } from "@/hooks/use-live-campaigns";
 import { useListParams } from "@/hooks/use-list-params";
-import { usePoll } from "@/hooks/use-poll";
 import { formatDate, formatNumber } from "@/lib/format";
 import { CAMPAIGNS_TABS, type ListTabCounts } from "@/lib/list-tabs";
 import type { Page } from "@/lib/schemas/common";
-import {
-  EMAIL_AUDIENCE_LABELS,
-  type EmailCampaign,
-  type EmailCampaignRow,
-  emailCampaignStatusSchema,
-  isCampaignLive,
-} from "@/lib/schemas/email";
+import { EMAIL_AUDIENCE_LABELS, type EmailCampaignRow } from "@/lib/schemas/email";
 import {
   type EmailCampaignsSearchParams,
   PAGE_SIZE,
+  buildQueryString,
   emailCampaignsSearchParamsSchema,
 } from "@/lib/search-params";
-import { loadEmailCampaign, retryEmailCampaign } from "@/server/actions/email-campaigns";
 
 import { CampaignStatusBadge } from "../campaign-status-badge";
-import { CampaignDetailDialog } from "./campaign-detail-dialog";
-
-const CAMPAIGN_STATUSES = emailCampaignStatusSchema.options;
+import { DeliveryProgress } from "../delivery-progress";
 
 const columns: ColumnDef<EmailCampaignRow, unknown>[] = [
   {
@@ -38,7 +30,9 @@ const columns: ColumnDef<EmailCampaignRow, unknown>[] = [
     header: "Campaign",
     cell: ({ row }) => (
       <div className="flex max-w-md flex-col">
-        <span className="truncate font-medium">{row.original.subject}</span>
+        <span className="truncate font-medium" title={row.original.subject}>
+          {row.original.subject}
+        </span>
         <span className="text-xs text-muted-foreground">
           {EMAIL_AUDIENCE_LABELS[row.original.audience]}
         </span>
@@ -57,22 +51,22 @@ const columns: ColumnDef<EmailCampaignRow, unknown>[] = [
     cell: ({ row }) => formatNumber(row.original.total),
   },
   {
-    accessorKey: "sent_count",
-    header: "Delivered",
+    // Not sortable: the query has no delivery rate to order by, and sorting this column by list
+    // size would answer a different question than the one the bar asks.
+    id: "delivery",
+    header: "Delivery",
     cell: ({ row }) => (
-      <span className="flex items-center gap-2">
-        {formatNumber(row.original.sent_count)}
-        {row.original.failed_count > 0 && (
-          <span className="text-destructive">
-            {formatNumber(row.original.failed_count)} failed
-          </span>
-        )}
-      </span>
+      <DeliveryProgress
+        sent={row.original.sent_count}
+        failed={row.original.failed_count}
+        total={row.original.total}
+        muted={row.original.status === "paused"}
+      />
     ),
   },
   {
     accessorKey: "created_at",
-    header: "Sent",
+    header: "Date",
     enableSorting: true,
     cell: ({ row }) => formatDate(row.original.created_at),
   },
@@ -82,16 +76,15 @@ export function CampaignsView({
   params,
   page,
   tabCounts,
-  appName,
-  year,
 }: {
   params: EmailCampaignsSearchParams;
   page: Page<EmailCampaignRow>;
   tabCounts: ListTabCounts;
-  appName: string;
-  /** Read on the server so the preview's footer year is not a clock call during render. */
-  year: number;
 }) {
+  const router = useRouter();
+  const [isOpening, startOpening] = useTransition();
+  usePendingNavigation(isOpening);
+
   const { setParams, resetFilters, activeFilterCount, isPending } = useListParams(
     emailCampaignsSearchParamsSchema,
     params,
@@ -100,71 +93,6 @@ export function CampaignsView({
   // Sending outlives the request that started it, so the rows this page was rendered with go stale
   // on their own. Anything still running keeps its counters current here.
   const rows = useLiveCampaigns(page.items);
-
-  // The dialog opens from the row the table already has and fills in the delivery log when it
-  // arrives, rather than making the admin wait on a round trip before anything appears.
-  const [selected, setSelected] = useState<EmailCampaignRow | null>(null);
-  const [detail, setDetail] = useState<EmailCampaign | null>(null);
-  const [isLoadingDetail, startLoadingDetail] = useTransition();
-
-  // The click captures a snapshot, but the dialog renders the live row where there still is one,
-  // so its badges move with the table's. The snapshot is the fallback for a row that left the page
-  // underneath an open dialog.
-  const selectedRow = useMemo(
-    () => (selected ? (rows.find((row) => row._id === selected._id) ?? selected) : null),
-    [rows, selected],
-  );
-
-  const openCampaign = (row: EmailCampaignRow) => {
-    setSelected(row);
-    setDetail(null);
-    startLoadingDetail(async () => {
-      const result = await loadEmailCampaign(row._id);
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      setDetail(result.data);
-    });
-  };
-
-  const closeCampaign = () => {
-    setSelected(null);
-    setDetail(null);
-  };
-
-  // The counters come from the table's poll, but the per-recipient list does not: it lives in the
-  // campaign document, which is the one read here. Reloaded outside `startLoadingDetail` so a
-  // refresh swaps the rows in place instead of replacing the open list with a skeleton, and only
-  // while the run is live - this is the app's one read that pulls a whole delivery log.
-  const reloadDetail = useCallback(async () => {
-    if (!selectedRow) return;
-    const result = await loadEmailCampaign(selectedRow._id);
-    if (result.ok) setDetail(result.data);
-  }, [selectedRow]);
-
-  // The action's own `refresh()` brings the row back as live, which is what restarts both the
-  // table's poll and the delivery-log poll below.
-  const retryCampaign = async (): Promise<boolean> => {
-    if (!selectedRow) return false;
-    const id = selectedRow._id;
-    const result = await retryEmailCampaign(id);
-    if (!result.ok) {
-      toast.error(result.error);
-      return false;
-    }
-    const count = result.data.total - result.data.sent_count;
-    toast.success(`Retrying ${formatNumber(count)} ${count === 1 ? "recipient" : "recipients"}`);
-    const reloaded = await loadEmailCampaign(id);
-    if (reloaded.ok) setDetail(reloaded.data);
-    return true;
-  };
-
-  usePoll(
-    selectedRow !== null && isCampaignLive(selectedRow),
-    CAMPAIGN_POLL_INTERVAL_MS,
-    reloadDetail,
-  );
 
   const pagination = useMemo(
     () => ({
@@ -181,7 +109,10 @@ export function CampaignsView({
       sortBy: params.sort_by,
       sortDir: params.sort_dir,
       onSortChange: (sortBy: string, sortDir: "asc" | "desc") =>
-        setParams({ sort_by: sortBy as EmailCampaignsSearchParams["sort_by"], sort_dir: sortDir }),
+        setParams({
+          sort_by: sortBy as EmailCampaignsSearchParams["sort_by"],
+          sort_dir: sortDir,
+        }),
     }),
     [params.sort_by, params.sort_dir, setParams],
   );
@@ -195,14 +126,14 @@ export function CampaignsView({
         onSelect={(patch) => setParams(patch)}
       />
 
+      {/* The tabs already cover every status, so the row below only searches. */}
       <FilterBar activeCount={activeFilterCount} onReset={resetFilters}>
-        <FilterSelect
-          label="Filter by status"
-          allLabel="All statuses"
-          value={params.status}
-          options={CAMPAIGN_STATUSES}
-          onChange={(status) => setParams({ status })}
-          className="w-44"
+        <SearchInput
+          label="Search campaigns by subject"
+          placeholder="Search by subject..."
+          value={params.q}
+          onChange={(q) => setParams({ q }, { replace: true })}
+          className="max-w-xs"
         />
       </FilterBar>
 
@@ -210,22 +141,21 @@ export function CampaignsView({
         columns={columns}
         data={rows}
         getRowId={(row) => row._id}
-        onRowClick={openCampaign}
-        emptyTitle="No campaigns yet"
-        emptyMessage="Campaigns sent from the compose page show up here."
-        isPending={isPending}
+        onRowClick={(row) => {
+          // The list's own query rides along so "All campaigns" returns to this search, tab and page.
+          const back = buildQueryString(emailCampaignsSearchParamsSchema, params).slice(1);
+          const href = `/emails/history/${row._id}${back ? `?back=${encodeURIComponent(back)}` : ""}`;
+          startOpening(() => router.push(href));
+        }}
+        emptyTitle={activeFilterCount > 0 ? "No matching campaigns" : "No campaigns yet"}
+        emptyMessage={
+          activeFilterCount > 0
+            ? "Nothing matches these filters. Clear them to see every campaign."
+            : "Campaigns you send from Compose show up here."
+        }
+        isPending={isPending || isOpening}
         pagination={pagination}
         sorting={sorting}
-      />
-
-      <CampaignDetailDialog
-        campaign={selectedRow}
-        detail={detail}
-        isLoading={isLoadingDetail}
-        appName={appName}
-        year={year}
-        onRetry={retryCampaign}
-        onClose={closeCampaign}
       />
     </>
   );

@@ -1,11 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { connection } from "next/server";
-import { History } from "lucide-react";
 
-import { LinkPending } from "@/components/navigation-progress";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
 import { describeEmailSetup } from "@/server/email/transport";
 import { listRecentEmailCampaigns } from "@/server/queries/email-campaigns";
 import { countMailableUsers, searchMailableUsers } from "@/server/queries/email-recipients";
@@ -13,7 +9,7 @@ import { countMailableUsers, searchMailableUsers } from "@/server/queries/email-
 import { EmailComposer } from "./email-composer";
 import { RecentCampaigns } from "./recent-campaigns";
 
-export const metadata: Metadata = { title: "Email" };
+export const metadata: Metadata = { title: "Compose email" };
 
 export default async function EmailsPage() {
   // Like the dashboard, this route reads no search params, so without an explicit request
@@ -32,20 +28,11 @@ export default async function EmailsPage() {
   return (
     <div className="flex flex-col">
       <PageHeader
-        title="Email marketing"
-        description="Compose an announcement, preview it exactly as it will arrive, and send it to one user, a chosen few, or the whole active user base."
+        title="Compose email"
+        description="Write a message, check the preview, and send it to one user, a few, or everyone active."
         // The composer holds an unsent campaign in client state, and the campaign counters below
         // it already poll for themselves.
         autoRefresh={false}
-        actions={
-          // `nativeButton={false}` because the render prop is an anchor: Base UI otherwise warns
-          // that it is stripping native button semantics. Same as `PaginationLink`.
-          <Button variant="outline" nativeButton={false} render={<Link href="/emails/history" />}>
-            <History data-icon="inline-start" />
-            History
-            <LinkPending />
-          </Button>
-        }
       />
 
       <EmailComposer

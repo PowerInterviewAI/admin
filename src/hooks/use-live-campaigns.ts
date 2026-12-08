@@ -28,7 +28,7 @@ export const CAMPAIGN_POLL_INTERVAL_MS = 5_000;
  *
  * A run that ends is followed by one `router.refresh()`, because the counters this polls are a
  * subset of what a row shows: `finished_at`, the campaign's final error, and the delivery log
- * behind the detail dialog all come from the server render.
+ * on a campaign's own page all come from the server render.
  */
 export function useLiveCampaigns(campaigns: EmailCampaignRow[]): EmailCampaignRow[] {
   const router = useRouter();

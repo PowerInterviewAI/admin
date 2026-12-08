@@ -1,18 +1,14 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { PenLine } from "lucide-react";
+import { redirect } from "next/navigation";
 
 import { ListSummary, shareOf } from "@/components/list-summary";
-import { LinkPending } from "@/components/navigation-progress";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
 import { formatDate, formatNumber } from "@/lib/format";
 import {
   countActiveFilters,
   emailCampaignsSearchParamsSchema,
   parseSearchParams,
 } from "@/lib/search-params";
-import { describeEmailSetup } from "@/server/email/transport";
 import {
   countCampaignsTabs,
   getCampaignsSummary,
@@ -21,10 +17,12 @@ import {
 
 import { CampaignsView } from "./campaigns-view";
 
-export const metadata: Metadata = { title: "Email history" };
+export const metadata: Metadata = { title: "Campaigns" };
 
 export default async function EmailHistoryPage({ searchParams }: PageProps<"/emails/history">) {
   const params = parseSearchParams(emailCampaignsSearchParamsSchema, await searchParams);
+
+  if (params.campaign) redirect(`/emails/history/${params.campaign}`);
 
   const [page, summary, tabCounts] = await Promise.all([
     listEmailCampaigns(params),
@@ -32,24 +30,13 @@ export default async function EmailHistoryPage({ searchParams }: PageProps<"/ema
     countCampaignsTabs(params),
   ]);
 
-  // The stored campaign body is the fragment the admin wrote, not the document that was sent, so
-  // the detail dialog re-renders it through the same layout - which needs the app name the footer
-  // and header carry.
-  const { appName } = describeEmailSetup();
   const filtered = countActiveFilters(params) > 0;
 
   return (
     <div className="flex flex-col">
       <PageHeader
-        title="Email history"
-        description="Every campaign sent from this dashboard, with the delivery result for each recipient."
-        actions={
-          <Button variant="outline" nativeButton={false} render={<Link href="/emails" />}>
-            <PenLine data-icon="inline-start" />
-            Compose
-            <LinkPending />
-          </Button>
-        }
+        title="Campaigns"
+        description="Every campaign sent from Compose. Open one to see who it went to and why any failed."
       />
 
       <ListSummary
@@ -64,7 +51,7 @@ export default async function EmailHistoryPage({ searchParams }: PageProps<"/ema
             hint: "Addresses on these send lists",
           },
           {
-            label: "Delivered",
+            label: "Sent",
             value: formatNumber(summary.delivered),
             hint: shareOf(summary.delivered, summary.recipients, "recipients"),
           },
@@ -83,13 +70,7 @@ export default async function EmailHistoryPage({ searchParams }: PageProps<"/ema
         ]}
       />
 
-      <CampaignsView
-        params={params}
-        page={page}
-        tabCounts={tabCounts}
-        appName={appName}
-        year={new Date().getFullYear()}
-      />
+      <CampaignsView params={params} page={page} tabCounts={tabCounts} />
     </div>
   );
 }

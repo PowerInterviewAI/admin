@@ -55,8 +55,8 @@ function recipients(count: number): string {
 }
 
 /**
- * Pause, Resume and Stop for one campaign, shared by the composer's progress card and the history
- * dialog so the two offer the same controls under the same rules.
+ * Pause, Resume and Stop for one campaign, shared by the composer's progress card and the campaign
+ * page so the two offer the same controls under the same rules.
  *
  * Pause and Resume are not confirmed: pausing sends nothing and is undone by Resume, and Resume
  * only continues a send that was confirmed when it started. Stop is, because it ends the campaign

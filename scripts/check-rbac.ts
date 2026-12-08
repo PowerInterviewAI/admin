@@ -23,6 +23,9 @@ const ROUTES = [
   "/sessions",
   "/emails",
   "/emails/history",
+  // A campaign's own page: inherits `/emails` by prefix, so a guest must be refused it too.
+  "/emails/history/0123456789abcdef01234567",
+  "/emails/log",
   "/audit-logs",
   "/access",
   "/account",

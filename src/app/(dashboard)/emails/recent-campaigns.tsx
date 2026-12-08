@@ -35,11 +35,12 @@ export function RecentCampaigns({ campaigns }: { campaigns: EmailCampaignRow[] }
           </Button>
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col divide-y">
+      <CardContent className="flex flex-col">
         {rows.map((campaign) => (
-          <div
+          <Link
             key={campaign._id}
-            className="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+            href={`/emails/history/${campaign._id}`}
+            className="-mx-2 flex flex-wrap items-center justify-between gap-3 rounded-md px-2 py-2.5 hover:bg-muted/50"
           >
             <div className="flex min-w-0 flex-col">
               <span className="truncate text-sm font-medium">{campaign.subject}</span>
@@ -49,11 +50,12 @@ export function RecentCampaigns({ campaigns }: { campaigns: EmailCampaignRow[] }
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <span className="text-xs text-muted-foreground">
-                {formatNumber(campaign.sent_count)}/{formatNumber(campaign.total)} sent
+                {formatNumber(campaign.sent_count)} of {formatNumber(campaign.total)} sent
               </span>
               <CampaignStatusBadge campaign={campaign} />
             </div>
-          </div>
+            <LinkPending />
+          </Link>
         ))}
       </CardContent>
     </Card>

@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { EmailCampaignControl, EmailMessage } from "@/lib/schemas/email";
 import { renderEmailHtml } from "@/lib/email/template";
 import { COLLECTIONS, type Document, currentTimestampMs, getCollection, toObjectId } from "@/server/db";
+import { recordEmail } from "@/server/email/email-log";
 import {
   type EmailConfig,
   describeSmtpError,
@@ -114,17 +115,42 @@ class ControlRequested extends Error {
 export function startCampaign({ schedule = detach, ...args }: RunCampaignArgs): void {
   // Nothing awaits this, so an unhandled rejection here would take down the process rather than
   // fail the campaign. `runCampaign` already catches per recipient; this is the last resort.
+  //
+  // Every email log insert is collected here and settled (for at most `LOG_SETTLE_MS`) before the
+  // scheduled work does: `after` keeps the function alive only while this promise is pending.
+  const logWrites: Promise<void>[] = [];
   schedule(() =>
-    runCampaign(args).catch(async (error: unknown) => {
-      if (error instanceof SupersededRun) {
-        console.warn(`Campaign ${args.campaignId}: run ${args.runId} was superseded by a retry`);
-        return;
-      }
-      console.error(`Campaign ${args.campaignId} stopped unexpectedly`, error);
-      await finish(args.campaignId, args.runId, "failed", describeSmtpError(error));
-    }),
+    runCampaign(args, logWrites)
+      .catch(async (error: unknown) => {
+        if (error instanceof SupersededRun) {
+          console.warn(`Campaign ${args.campaignId}: run ${args.runId} was superseded by a retry`);
+          return;
+        }
+        console.error(`Campaign ${args.campaignId} stopped unexpectedly`, error);
+        await finish(args.campaignId, args.runId, "failed", describeSmtpError(error));
+      })
+      .finally(() => settleLogWrites(logWrites)),
   );
 }
+
+/**
+ * Waits for the run's log inserts, but not past `LOG_SETTLE_MS`: an unreachable database would
+ * otherwise hold the scheduled work open for the driver's whole server-selection timeout, out of
+ * the same `maxDuration` the sends ran under. Inserts still pending after that may be lost.
+ */
+async function settleLogWrites(writes: Promise<void>[]): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      console.warn("Gave up waiting for email log inserts after a campaign run");
+      resolve();
+    }, LOG_SETTLE_MS);
+  });
+  await Promise.race([Promise.allSettled(writes), deadline]);
+  clearTimeout(timer);
+}
+
+const LOG_SETTLE_MS = 10_000;
 
 async function runCampaign({
   campaignId,
@@ -135,7 +161,7 @@ async function runCampaign({
   initialFailed,
   runId,
   attemptTimeoutMs = SEND_ATTEMPT_TIMEOUT_MS,
-}: Omit<RunCampaignArgs, "schedule">): Promise<void> {
+}: Omit<RunCampaignArgs, "schedule">, logWrites: Promise<void>[]): Promise<void> {
   const collection = getCollection(COLLECTIONS.emailCampaigns);
   const owned = { _id: toObjectId(campaignId), run_id: runId };
 
@@ -214,6 +240,27 @@ async function runCampaign({
         attemptTimeoutMs,
       );
 
+      // The campaign document first: it is the authority on who a campaign reached, and a run cut
+      // off between the two writes must not leave a delivered recipient pending for Retry to mail
+      // again. The log row follows even when that write finds the run superseded, since the send
+      // still happened. One row per recipient for the final outcome, not per attempt: the retries
+      // already show on the campaign's delivery row. Not awaited: the run's 300s budget is for
+      // sending, and `startCampaign` settles every collected write before the work ends.
+      const logOutcome = () => {
+        const logWrite = recordEmail({
+          config,
+          toEmail: target.email,
+          toName: target.name,
+          subject: message.subject,
+          html,
+          emailType: message.template,
+          source: "campaign",
+          error: outcome.ok ? null : (outcome.error ?? new Error("The send failed")),
+          campaignId,
+        });
+        logWrites.push(logWrite);
+      };
+
       if (outcome.ok) {
         sent += 1;
 
@@ -227,7 +274,7 @@ async function runCampaign({
           sent_count: sent,
           updated_at: currentTimestampMs(),
         };
-        await write(update);
+        await write(update).finally(logOutcome);
       } else {
         failed += 1;
 
@@ -238,7 +285,7 @@ async function runCampaign({
           failed_count: failed,
           updated_at: currentTimestampMs(),
         };
-        await write(update);
+        await write(update).finally(logOutcome);
       }
 
       // Paces the run under the provider's rate limit, the same way the Python sender's `sleep(1)`

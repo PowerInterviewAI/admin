@@ -6,7 +6,6 @@ import { after } from "next/server";
 import { type ActionData, type ActionResult, failed, ok, succeeded } from "@/lib/action-result";
 import { greetingName, renderEmailHtml } from "@/lib/email/template";
 import {
-  type EmailCampaign,
   type EmailCampaignProgress,
   type RecipientOption,
   emailCampaignInputSchema,
@@ -29,6 +28,7 @@ import {
   stopCampaign,
 } from "@/server/email/campaign-control";
 import { type CampaignScheduler, newRunId, startCampaign } from "@/server/email/campaign-runner";
+import { recordEmail } from "@/server/email/email-log";
 import {
   type EmailConfig,
   describeSmtpError,
@@ -38,7 +38,6 @@ import {
   verifyTransport,
 } from "@/server/email/transport";
 import { AppError, describeWriteError, notFound } from "@/server/errors";
-import { getEmailCampaign } from "@/server/queries/email-campaigns";
 import {
   type EmailRecipient,
   dedupeByEmail,
@@ -64,6 +63,7 @@ export async function findRecipients(query: string): Promise<ActionData<Recipien
  *
  * Kept out of `email_campaigns` on purpose: a test send is part of writing the campaign, not a
  * campaign, and recording every draft iteration would bury the real sends in the history table.
+ * The email log does record it, under its own source.
  */
 export async function sendTestEmail(input: unknown): Promise<ActionResult> {
   const denied = await denyUnless("emails:send");
@@ -81,26 +81,45 @@ export async function sendTestEmail(input: unknown): Promise<ActionResult> {
   const { to, subject, body, template } = parsed.data;
   const name = greetingName(to.split("@")[0] ?? "there");
 
+  let html: string;
   try {
-    await sendEmail({
-      config,
-      toEmail: to,
-      toName: name,
+    html = renderEmailHtml({
+      appName: config.appName,
+      name,
       subject,
-      html: renderEmailHtml({
-        appName: config.appName,
-        name,
-        subject,
-        body,
-        template,
-        year: new Date().getFullYear(),
-      }),
+      body,
+      template,
+      year: new Date().getFullYear(),
     });
-  } catch (error) {
-    return failed(describeSmtpError(error));
+  } catch (renderError) {
+    // Nothing left, so there is nothing to log; the admin still gets a message, not a digest.
+    console.error("Could not render the test email", renderError);
+    return failed("Could not render this email");
   }
 
-  return ok;
+  let error: unknown = null;
+  try {
+    await sendEmail({ config, toEmail: to, toName: name, subject, html });
+  } catch (sendError) {
+    error = sendError ?? new Error("The send failed");
+  }
+
+  // Recorded in the email log but still not in `email_campaigns`: the log is every email that
+  // left, and its "Test sends" tab keeps these apart from the real ones. Not awaited, so the
+  // admin's answer does not wait on the database; `after()` keeps the insert alive past it.
+  const logWrite = recordEmail({
+    config,
+    toEmail: to,
+    toName: name,
+    subject,
+    html,
+    emailType: template,
+    source: "test",
+    error,
+  });
+  after(() => logWrite);
+
+  return error === null ? ok : failed(describeSmtpError(error));
 }
 
 async function resolveRecipients(
@@ -395,21 +414,5 @@ export async function getCampaignsProgress(
     return succeeded(docs.map((doc) => toProgress(doc, timeoutMs)));
   } catch (error) {
     return failed(error instanceof AppError ? error.message : "Could not read these campaigns");
-  }
-}
-
-/** Loads one campaign with its full delivery log, for the history table's detail dialog. */
-export async function loadEmailCampaign(
-  campaignId: string,
-): Promise<ActionData<EmailCampaign>> {
-  const denied = await denyUnless("emails:send");
-  if (denied) return denied;
-
-  try {
-    const campaign = await getEmailCampaign(campaignId);
-    if (!campaign) throw notFound("campaign");
-    return succeeded(campaign);
-  } catch (error) {
-    return failed(error instanceof AppError ? error.message : "Could not read this campaign");
   }
 }
