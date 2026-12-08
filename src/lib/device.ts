@@ -77,7 +77,9 @@ export function parseDevice(
   }
 
   let os: DeviceOs | null = null;
-  // Phones first: an iPhone's user agent says "like Mac OS X" and Android's says "Linux".
+  // Phones first: an iPhone's user agent says "like Mac OS X" and Android's says "Linux". An iPad
+  // on iPadOS 13 or later asks for desktop sites and sends a Mac's user agent with no iPad token,
+  // so it reads as macOS; nothing in the string tells the two apart reliably.
   if (/iPhone|iPad|iPod/.test(ua)) os = "iOS";
   else if (/Android/.test(ua)) os = "Android";
   else if (/Windows NT/.test(ua)) os = "Windows";
