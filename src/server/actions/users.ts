@@ -138,17 +138,21 @@ const holderSchema = z.object({ _id: z.string(), email: z.string().nullish() });
 const staleHolderSchema = z.object({ _id: z.string(), email: z.unknown() });
 
 /**
- * A claimed account other than this one on the same inbox (`a.b+x@gmail.com` and `ab@gmail.com`).
- * The mailbox index only refuses a write that itself carries a claim, so an unclaimed account
- * (admin-created, or registered before the check) could otherwise be put on another user's inbox.
- * Only a claim whose stored email still reduces to that inbox counts: a stale one is released.
+ * Another account on the same inbox (`a.b+x@gmail.com` and `ab@gmail.com`), claimed or not. The
+ * mailbox index only refuses a write when both sides carry a claim, so an admin edit would
+ * otherwise put a second account on an inbox whenever either one is unclaimed (admin-created, or
+ * registered before the check). Only an account whose stored email still reduces to that inbox
+ * counts: a stale value is not an owner.
+ *
+ * A read before the write, like `caseVariantOwner`: two admins saving at the same moment can still
+ * both pass it. Best effort by design; the backend's pass and sign-in tolerate the rare twin.
  */
-async function claimedInboxOwner(userId: string, email: string): Promise<boolean> {
+async function inboxOwner(userId: string, email: string): Promise<boolean> {
   const canonical = canonicalEmail(email);
   const holders = await findMany({
     collection: COLLECTIONS.users,
     schema: staleHolderSchema,
-    filter: { _id: { $ne: toObjectId(userId) }, email_canonical: canonical, mailbox_claim: true },
+    filter: { _id: { $ne: toObjectId(userId) }, email_canonical: canonical },
     projection: { email: 1 },
     sort: { _id: 1 },
     limit: 10,
@@ -254,7 +258,7 @@ export async function updateUser(
     }
     if (emailWrite === "main") {
       if (await caseVariantOwner(userId, fields.email)) return failed("Another user already uses that email");
-      if (await claimedInboxOwner(userId, fields.email)) return failed(SAME_INBOX);
+      if (await inboxOwner(userId, fields.email)) return failed(SAME_INBOX);
       patch.email_canonical = canonicalEmail(fields.email);
     } else {
       delete patch.email;
@@ -288,10 +292,12 @@ export async function updateUser(
         if (emailWrite === "unknown" && (await caseVariantOwner(userId, fields.email))) {
           throw new AppError("conflict", "Another user already uses that email");
         }
-        if (emailWrite === "unknown" && (await claimedInboxOwner(userId, fields.email))) {
+        if (emailWrite === "unknown" && (await inboxOwner(userId, fields.email))) {
           throw new AppError("conflict", SAME_INBOX);
         }
-        await withStaleClaimRetry(emailPatch, () => updateById(COLLECTIONS.users, userId, emailPatch, "user"));
+        const write = () => updateById(COLLECTIONS.users, userId, emailPatch, "user");
+        // Normalising is cosmetic, so it never rewrites another account's claim to get through.
+        await (emailWrite === "unknown" ? withStaleClaimRetry(emailPatch, write) : write());
         emailNow = fields.email;
       } catch (error) {
         // Normalising is cosmetic since sign-in finds an address case-blind; a real change is not.

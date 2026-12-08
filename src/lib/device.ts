@@ -96,10 +96,11 @@ export function parseDevice(
   const olderVersion = /power[ -]?interview[^/\s]*\/(\d\S*)/i.exec(ua)?.[1] ?? null;
   // Only with this app's name: any other Electron program (an API client, another desktop app) is
   // not this app.
+  const electron = /Electron\//.test(ua);
   const source: DeviceSource =
-    /Electron\//.test(ua) && /power[ -]?interview/i.test(ua)
+    electron && /power[ -]?interview/i.test(ua)
     ? "older-app"
-    : /Mozilla\//.test(ua)
+    : !electron && /Mozilla\//.test(ua)
       ? "browser"
       : "unknown";
   return {

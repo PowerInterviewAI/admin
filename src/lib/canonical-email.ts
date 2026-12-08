@@ -1,5 +1,7 @@
 // Mirrors `canonical_email` in the backend's `app/utils/email.py`; a change to the rule is both
-// files. Gmail ignores dots in the local part.
+// files. Gmail ignores dots in the local part. JavaScript's trim() and toLowerCase() differ from
+// Python's strip() and lower() at the edges (a final Greek sigma, U+FEFF, U+001C-U+001F), which no
+// address that passes the email schema contains; the backend's pass re-derives the value anyway.
 const GMAIL_DOMAINS = new Set(["gmail.com", "googlemail.com"]);
 
 // Providers that deliver `name+tag@` to `name@`. Only these have the tag stripped: elsewhere `+`

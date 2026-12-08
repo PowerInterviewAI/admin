@@ -71,7 +71,7 @@ export type User = z.infer<typeof userSchema>;
 export const userPresenceSchema = z.object({
   last_seen_at: z.number(),
   interview: z.object({ kind: z.enum(INTERVIEW_KINDS), started_at: z.number() }).nullable(),
-  /** One per online app, newest ping first; the raw UA, parsed for display by `parseDevice`. */
+  /** One per online app, newest ping first; the raw UA, labelled for display by `deviceLabel`. */
   devices: z
     .array(z.object({ user_agent: z.string(), last_seen_at: z.number() }))
     .default([]),
