@@ -72,14 +72,15 @@ export async function getEmailLogSummary(params: EmailLogSearchParams): Promise<
  */
 async function countRecipients(filter: Filter<Document>): Promise<number> {
   const [row] = await getCollection(COLLECTIONS.emailLogs)
-    .aggregate<{ n: number }>([
+    .aggregate<{ n: number }>(
+      [
         // A blank address is nobody, as in `countDistinctSet`.
         { $match: { $and: [filter, { to_email: { $nin: [null, ""] } }] } },
         { $group: { _id: { $toLower: "$to_email" } } },
         { $count: "n" },
-      ], {
-      allowDiskUse: true,
-    })
+      ],
+      { allowDiskUse: true },
+    )
     .toArray();
   return row?.n ?? 0;
 }

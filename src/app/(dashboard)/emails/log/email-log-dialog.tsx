@@ -21,6 +21,7 @@ import {
   type EmailLog,
   type EmailLogRow,
   type EmailLogRowStatus,
+  isWithheldBody,
 } from "@/lib/schemas/email-log";
 
 import { PreviewFrame } from "../email-preview";
@@ -137,8 +138,14 @@ function Party({ label, name, email }: { label: string; name: string | null; ema
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <span className="text-xs text-muted-foreground">{label}</span>
-      {name && <span className="truncate">{name}</span>}
-      <span className="truncate font-mono text-xs">{email}</span>
+      {name && (
+        <span className="truncate" title={name}>
+          {name}
+        </span>
+      )}
+      <span className="truncate font-mono text-xs" title={email}>
+        {email}
+      </span>
     </div>
   );
 }
@@ -150,6 +157,15 @@ function EmailBody({ detail, isLoading }: { detail: EmailLog | null; isLoading: 
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-64 w-full rounded-lg" />
       </div>
+    );
+  }
+
+  if (isWithheldBody(detail)) {
+    return (
+      <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
+        The body of this email is not stored because it contained a one-time code that could not
+        be safely hidden.
+      </p>
     );
   }
 

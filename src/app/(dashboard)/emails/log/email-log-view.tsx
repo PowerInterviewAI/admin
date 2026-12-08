@@ -31,9 +31,13 @@ const columns: ColumnDef<EmailLogRow, unknown>[] = [
     header: "Recipient",
     cell: ({ row }) => (
       <div className="flex max-w-64 flex-col">
-        <span className="truncate font-medium">{row.original.to_email}</span>
+        <span className="truncate font-medium" title={row.original.to_email}>
+          {row.original.to_email}
+        </span>
         {row.original.to_name && (
-          <span className="truncate text-xs text-muted-foreground">{row.original.to_name}</span>
+          <span className="truncate text-xs text-muted-foreground" title={row.original.to_name}>
+            {row.original.to_name}
+          </span>
         )}
       </div>
     ),
@@ -41,7 +45,11 @@ const columns: ColumnDef<EmailLogRow, unknown>[] = [
   {
     accessorKey: "subject",
     header: "Subject",
-    cell: ({ row }) => <span className="block max-w-md truncate">{row.original.subject}</span>,
+    cell: ({ row }) => (
+      <span className="block max-w-md truncate" title={row.original.subject}>
+        {row.original.subject}
+      </span>
+    ),
   },
   {
     accessorKey: "source",
@@ -64,6 +72,7 @@ const columns: ColumnDef<EmailLogRow, unknown>[] = [
           "block max-w-xs truncate text-xs",
           row.original.status === "failed" ? "text-destructive" : "text-muted-foreground",
         )}
+        title={row.original.error ?? undefined}
       >
         {row.original.error ?? ""}
       </span>

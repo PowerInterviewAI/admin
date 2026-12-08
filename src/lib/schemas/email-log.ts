@@ -91,3 +91,13 @@ export type EmailLogRow = z.infer<typeof emailLogRowSchema>;
 
 export const emailLogSchema = emailLogRowSchema.extend({ content: z.string() });
 export type EmailLog = z.infer<typeof emailLogSchema>;
+
+/**
+ * Backend's `BODY_WITHHELD`: stored in place of a body whose one-time code it could not redact,
+ * with `content_length` 0. Matched by prefix so a rewording there still reads as withheld here.
+ */
+const BODY_WITHHELD_PREFIX = "[body withheld";
+
+export function isWithheldBody(log: Pick<EmailLog, "content" | "content_length">): boolean {
+  return log.content_length === 0 && log.content.startsWith(BODY_WITHHELD_PREFIX);
+}

@@ -79,7 +79,7 @@ export default async function EmailLogPage({ searchParams }: PageProps<"/emails/
             // Unconfirmed sends are not failures, but they are the other thing worth a look.
             hint:
               summary.unconfirmed > 0
-                ? `${formatNumber(summary.unconfirmed)} more unconfirmed`
+                ? `${formatNumber(summary.unconfirmed)} unconfirmed`
                 : shareOf(summary.failed, summary.total),
             alert: summary.failed > 0,
           },
