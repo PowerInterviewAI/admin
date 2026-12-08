@@ -109,17 +109,19 @@ async function releaseStaleClaims(canonical: string): Promise<boolean> {
       }
       const current = canonicalEmail(email);
       if (current === canonical) continue;
+      // Matched on the claim it was read with as well, so a holder the backend's pass suspended or
+      // re-derived in between is left alone.
+      const unchanged = { _id: holder._id, email, email_canonical: canonical, mailbox_claim: true };
       try {
-        const result = await users.updateOne({ _id: holder._id, email }, { $set: { email_canonical: current } });
+        const result = await users.updateOne(unchanged, { $set: { email_canonical: current } });
         released ||= result.modifiedCount > 0;
       } catch (error) {
         if (!(error instanceof MongoServerError) || error.code !== DUPLICATE_KEY) throw error;
         // Its own mailbox is claimed by another account: suspend this claim (false, outside the
         // index) as the backend does; the backend's pass restores it once the mailbox frees.
-        const result = await users.updateOne(
-          { _id: holder._id, email },
-          { $set: { email_canonical: current, mailbox_claim: false } },
-        );
+        const result = await users.updateOne(unchanged, {
+          $set: { email_canonical: current, mailbox_claim: false },
+        });
         released ||= result.modifiedCount > 0;
       }
     } catch (error) {
@@ -149,13 +151,15 @@ const staleHolderSchema = z.object({ _id: z.string(), email: z.unknown() });
  */
 async function inboxOwner(userId: string, email: string): Promise<boolean> {
   const canonical = canonicalEmail(email);
+  // Candidates by stored value, plus accounts the backend's pass has not given one yet (it fills a
+  // missing value within minutes, so that set stays small); each is judged on its current email.
   const holders = await findMany({
     collection: COLLECTIONS.users,
     schema: staleHolderSchema,
-    filter: { _id: { $ne: toObjectId(userId) }, email_canonical: canonical },
+    filter: { _id: { $ne: toObjectId(userId) }, email_canonical: { $in: [canonical, null] } },
     projection: { email: 1 },
     sort: { _id: 1 },
-    limit: 10,
+    limit: 200,
   });
   return holders.some((h) => typeof h.email === "string" && canonicalEmail(h.email) === canonical);
 }
@@ -258,7 +262,10 @@ export async function updateUser(
     }
     if (emailWrite === "main") {
       if (await caseVariantOwner(userId, fields.email)) return failed("Another user already uses that email");
-      if (await inboxOwner(userId, fields.email)) return failed(SAME_INBOX);
+      // Only a move to another inbox can add an account to one: a respelling of the inbox this
+      // account is already on (a typo fixed) adds nobody, even where a legacy alias shares it.
+      const movesInbox = canonicalEmail(stored ?? "") !== canonicalEmail(fields.email);
+      if (movesInbox && (await inboxOwner(userId, fields.email))) return failed(SAME_INBOX);
       patch.email_canonical = canonicalEmail(fields.email);
     } else {
       delete patch.email;

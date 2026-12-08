@@ -9,7 +9,8 @@ export function DeviceLabel({
 }: {
   userAgent: string | null | undefined;
 }) {
-  if (!userAgent) return <span className="text-muted-foreground">-</span>;
+  // The same words the other views use for a request that named no device.
+  if (!userAgent) return <span className="text-muted-foreground">Unknown device</span>;
   return (
     <span className="whitespace-nowrap text-sm" title={userAgent}>
       {deviceLabel(userAgent)}
