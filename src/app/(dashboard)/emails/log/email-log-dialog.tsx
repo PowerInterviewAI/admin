@@ -59,9 +59,9 @@ export function EmailLogDialog({
 }: EmailLogDialogProps) {
   return (
     <Dialog open={!!log} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         {log && (
-          <>
+          <div className="-m-4 flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col gap-4 overflow-y-auto p-4">
             <DialogHeader>
               <DialogTitle className="pr-8">{log.subject}</DialogTitle>
               <DialogDescription>
@@ -126,7 +126,7 @@ export function EmailLogDialog({
             ) : (
               <EmailBody key={log._id} detail={detail} isLoading={isLoading} />
             )}
-          </>
+          </div>
         )}
       </DialogContent>
     </Dialog>

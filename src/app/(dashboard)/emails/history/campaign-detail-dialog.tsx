@@ -61,9 +61,9 @@ export function CampaignDetailDialog({
 }: CampaignDetailDialogProps) {
   return (
     <Dialog open={!!campaign} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         {campaign && (
-          <>
+          <div className="-m-4 flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col gap-4 overflow-y-auto p-4">
             <DialogHeader>
               <DialogTitle className="pr-8">{campaign.subject}</DialogTitle>
               <DialogDescription>
@@ -127,7 +127,7 @@ export function CampaignDetailDialog({
                 year={year}
               />
             )}
-          </>
+          </div>
         )}
       </DialogContent>
     </Dialog>
