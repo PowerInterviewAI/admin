@@ -31,7 +31,9 @@ const SOURCE_NOTES: Record<Exclude<DeviceSource, "app">, string> = {
   // version in it, which is not the app's.
   "older-app": "older app",
   browser: "browser",
-  unknown: "",
+  // Not the app and not a browser (a script, another Electron program): said, so a bare
+  // "Linux x64" is never read as an app session.
+  unknown: "other",
 };
 
 /**
@@ -86,7 +88,10 @@ export function parseDevice(
   if (/\b(Win64|x64|x86_64)\b/.test(ua)) arch = "x64";
   else if (/\b(arm64|aarch64)\b/i.test(ua)) arch = "arm64";
 
-  const source: DeviceSource = /Electron\//.test(ua)
+  // Electron's default user agent carries the program's own name; any other Electron program
+  // (an API client, another desktop app) is not this app.
+  const source: DeviceSource =
+    /Electron\//.test(ua) && /power[ -]?interview/i.test(ua)
     ? "older-app"
     : /Mozilla\//.test(ua)
       ? "browser"
