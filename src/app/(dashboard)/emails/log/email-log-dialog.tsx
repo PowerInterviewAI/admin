@@ -63,10 +63,10 @@ export function EmailLogDialog({
         {log && (
           <div className="-m-4 flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col gap-4 overflow-y-auto p-4">
             <DialogHeader>
-              <DialogTitle className="pr-8">{log.subject}</DialogTitle>
+              <DialogTitle className="pr-8">{log.subject || "(No subject)"}</DialogTitle>
               <DialogDescription>
                 {formatDate(log.created_at)} - {EMAIL_LOG_SOURCE_LABELS[log.source]}
-                {log.email_type && ` - ${titleCase(log.email_type)} template`}
+                {log.email_type && ` - ${titleCase(log.email_type)} style`}
               </DialogDescription>
             </DialogHeader>
 

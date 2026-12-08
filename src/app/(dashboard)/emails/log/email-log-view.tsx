@@ -46,8 +46,11 @@ const columns: ColumnDef<EmailLogRow, unknown>[] = [
     accessorKey: "subject",
     header: "Subject",
     cell: ({ row }) => (
-      <span className="block max-w-md truncate" title={row.original.subject}>
-        {row.original.subject}
+      <span
+        className={cn("block max-w-md truncate", !row.original.subject && "text-muted-foreground")}
+        title={row.original.subject || undefined}
+      >
+        {row.original.subject || "(No subject)"}
       </span>
     ),
   },
