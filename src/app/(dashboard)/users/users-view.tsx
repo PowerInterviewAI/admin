@@ -18,7 +18,7 @@ import { LiveDot } from "@/components/live-dot";
 import { LinkPending } from "@/components/navigation-progress";
 import { Badge } from "@/components/ui/badge";
 import { useListParams } from "@/hooks/use-list-params";
-import { deviceLabel } from "@/lib/device";
+import { deviceInfo, deviceLabel } from "@/lib/device";
 import {
   formatDate,
   formatNumber,
@@ -105,7 +105,7 @@ function DeviceLines({ devices }: { devices: UserPresence["devices"] }) {
   return devices.map((device, index) => (
     <span
       key={index}
-      title={device.user_agent || undefined}
+      title={deviceInfo(device.user_agent) || undefined}
       className="text-xs text-muted-foreground"
     >
       {deviceLabel(device.user_agent) || "Unknown device"}

@@ -16,7 +16,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { UserCell } from "@/components/user-cell";
 import { useListParams } from "@/hooks/use-list-params";
-import { deviceLabel } from "@/lib/device";
+import { deviceInfo, deviceLabel } from "@/lib/device";
 import { formatDate, titleCase } from "@/lib/format";
 import { SESSIONS_TABS, type ListTabCounts } from "@/lib/list-tabs";
 import type { Page } from "@/lib/schemas/common";
@@ -47,7 +47,7 @@ const columns: ColumnDef<SessionRow, unknown>[] = [
     cell: ({ row }) => (
       <div
         className="flex flex-col"
-        title={row.original.device_info.user_agent || undefined}
+        title={deviceInfo(row.original.device_info.user_agent) || undefined}
       >
         <span className="text-sm">
           {deviceLabel(row.original.device_info.user_agent) || "Unknown device"}

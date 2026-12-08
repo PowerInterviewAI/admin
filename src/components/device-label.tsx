@@ -1,8 +1,9 @@
-import { deviceLabel } from "@/lib/device";
+import { deviceInfo, deviceLabel } from "@/lib/device";
 
 /**
  * A request's device as the OS, architecture and app version ("Windows x64 v1.10.8"), with the
- * raw user agent on hover for when one device is being chased.
+ * compact device info on hover (`PowerInterviewAI/1.10.8 (win32; x64; 10.0.19045)`) for when one
+ * device is being chased.
  */
 export function DeviceLabel({
   userAgent,
@@ -14,7 +15,7 @@ export function DeviceLabel({
 }) {
   if (!userAgent) return <span className="text-muted-foreground">{fallback}</span>;
   return (
-    <span className="whitespace-nowrap text-sm" title={userAgent}>
+    <span className="whitespace-nowrap text-sm" title={deviceInfo(userAgent)}>
       {deviceLabel(userAgent)}
     </span>
   );

@@ -117,3 +117,76 @@ export function parseDevice(
 export function deviceLabel(userAgent: string | null | undefined): string {
   return userAgent ? parseDevice(userAgent).label : "";
 }
+
+const PLATFORM_TOKENS: Record<DeviceOs, string> = {
+  Windows: "win32",
+  macOS: "darwin",
+  Linux: "linux",
+  ChromeOS: "cros",
+  iOS: "ios",
+  Android: "android",
+};
+
+/** The OS release a browser-style user agent states: `Windows NT 10.0` -> `10.0`, `Mac OS X 10_15_7` -> `10.15.7`. */
+function osReleaseOf(ua: string): string | null {
+  const windows = /Windows NT ([\d.]+)/.exec(ua);
+  if (windows) return windows[1];
+  const mac = /Mac OS X ([\d_.]+)/.exec(ua);
+  if (mac) return mac[1].replace(/_/g, ".");
+  const android = /Android ([\d.]+)/.exec(ua);
+  if (android) return android[1];
+  const ios = /OS ([\d_]+) like Mac OS X/.exec(ua);
+  if (ios) return ios[1].replace(/_/g, ".");
+  return null;
+}
+
+/**
+ * The device in the client's own token shape, `PowerInterviewAI/1.10.8 (win32; x64; 10.0.19045)`,
+ * which is what the admin shows wherever a request's device is spelled out (the audit-log detail,
+ * the hover on a device cell, the exports) instead of the whole user agent. Chromium's string runs
+ * to 200 characters, and nothing in it but the app version, the platform, the architecture and the
+ * OS release says anything about the device.
+ *
+ * The app's token is returned as sent. A request without one is put in the same shape from what
+ * its user agent does say: an older app build as `PowerInterview/1.4.2 (win32; x64; 10.0)` (the
+ * name and version Electron's default string carried), a browser as `Chrome/144 (win32; x64;
+ * 10.0)`. Anything else (a script, another program) keeps its first product token, never the
+ * whole string.
+ */
+export function deviceInfo(userAgent: string | null | undefined): string {
+  const ua = (userAgent ?? "").trim();
+  if (!ua) return "";
+  const token = APP_TOKEN.exec(ua);
+  if (token) return token[0];
+
+  const parsed = parseDevice(ua);
+  const details = [
+    parsed.os ? PLATFORM_TOKENS[parsed.os] : null,
+    parsed.arch,
+    osReleaseOf(ua),
+  ].filter(Boolean);
+  const tail = details.length > 0 ? ` (${details.join("; ")})` : "";
+
+  if (parsed.source === "older-app") {
+    const name = /(power[ -]?interview[^/]*?)\/\d/i.exec(ua)?.[1]?.trim() ?? "PowerInterview";
+    return `${name}${parsed.version ? `/${parsed.version}` : ""}${tail}`;
+  }
+  if (parsed.source === "browser") {
+    // Tried most specific first: Edge and Opera also say Chrome, Chrome also says Safari, and a
+    // single alternation would match whichever name comes first in the string.
+    const BROWSERS: [RegExp, string][] = [
+      [/Edg(?:e|A|iOS)?\/(\d+)/, "Edge"],
+      [/OPR\/(\d+)/, "Opera"],
+      [/(?:Firefox|FxiOS)\/(\d+)/, "Firefox"],
+      [/(?:Chrome|CriOS)\/(\d+)/, "Chrome"],
+      [/Version\/(\d+).*Safari/, "Safari"],
+    ];
+    for (const [pattern, name] of BROWSERS) {
+      const match = pattern.exec(ua);
+      if (match) return `${name}/${match[1]}${tail}`;
+    }
+    return `Browser${tail}`;
+  }
+  const first = ua.split(/\s+/)[0].slice(0, 60);
+  return `${first}${tail}`;
+}

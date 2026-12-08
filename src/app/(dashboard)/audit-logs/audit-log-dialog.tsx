@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { deviceLabel } from "@/lib/device";
+import { deviceInfo, deviceLabel } from "@/lib/device";
 import { formatDate, titleCase } from "@/lib/format";
 import type { AuditLog } from "@/lib/schemas/audit-log";
 
@@ -39,7 +39,7 @@ export function AuditLogDialog({
               <DetailRow label="Device" value={deviceLabel(log.user_agent)} />
             )}
             {log.user_agent && (
-              <DetailRow label="User agent" value={log.user_agent} />
+              <DetailRow label="Device info" value={deviceInfo(log.user_agent)} />
             )}
             <div className="flex min-w-0 flex-col gap-1">
               <span className="text-xs text-muted-foreground">Metadata</span>

@@ -2,7 +2,7 @@
 
 import { type ActionData, failed, succeeded } from "@/lib/action-result";
 import { type CsvValue, csvFilename, toCsv } from "@/lib/csv";
-import { deviceLabel } from "@/lib/device";
+import { deviceInfo, deviceLabel } from "@/lib/device";
 import {
   auditLogsSearchParamsSchema,
   emailLogSearchParamsSchema,
@@ -225,7 +225,7 @@ export async function exportInterviewsCsv(
           "User ID",
           // Appended, not placed by topic: a sheet that reads this export by position keeps working.
           "IP",
-          "User agent",
+          "Device info",
           "Device",
         ],
         page.items.map((interview) => [
@@ -242,7 +242,7 @@ export async function exportInterviewsCsv(
           interview.client_session_id,
           interview.user_id,
           interview.ip_address ?? "",
-          interview.user_agent ?? "",
+          deviceInfo(interview.user_agent),
           deviceLabel(interview.user_agent),
         ]),
       ),
@@ -280,7 +280,7 @@ export async function exportSessionsCsv(
           "User",
           "Email",
           "IP address",
-          "User agent",
+          "Device info",
           "ID",
           "Device",
         ],
@@ -291,7 +291,7 @@ export async function exportSessionsCsv(
           session.user?.username ?? "",
           session.user?.email ?? "",
           session.device_info.ip_address,
-          session.device_info.user_agent,
+          deviceInfo(session.device_info.user_agent),
           session._id,
           deviceLabel(session.device_info.user_agent),
         ]),
@@ -329,7 +329,7 @@ export async function exportAuditLogsCsv(
           "Status",
           "Email",
           "IP address",
-          "User agent",
+          "Device info",
           "Metadata",
           "User ID",
           "ID",
@@ -341,7 +341,7 @@ export async function exportAuditLogsCsv(
           log.status,
           log.email,
           log.ip_address,
-          log.user_agent,
+          deviceInfo(log.user_agent),
           log.metadata ? JSON.stringify(log.metadata) : "",
           log.user_id,
           log._id,
