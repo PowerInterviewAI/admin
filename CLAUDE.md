@@ -145,6 +145,15 @@ The dashboard is the one page where the gate had to reach inside a route rather 
 
 Being absent from the schema does not mean being unwritable. `setUserPassword` in `src/server/actions/users.ts` `$set`s `password_hash` and is the only thing in the app that does; the field stays out of `userSchema` because that schema governs what leaves the server, not what the server may write. `updateById` takes a plain `Document`, so a write-only field needs no schema entry at all.
 
+### Editing a user's email: one inbox, one account
+
+The backend allows one account per inbox (`users.email_canonical`, with a partial unique index on claimed accounts, `mailbox_claim: true`). `src/lib/canonical-email.ts` mirrors its `canonical_email` rule exactly (Gmail dots and tags, Proton and Yandex local parts, domain families, plus-tags only on providers that deliver them); **a change to the rule is both files**. `updateUser` in `src/server/actions/users.ts` keeps the field and the backend's guarantees true when an admin edits an address:
+
+- **The email goes in the main write only when it really changed.** A case or whitespace difference is normalised in a separate, best-effort write (a mixed-case twin would trip the unique index and must not lose the rest of the save). When the stored email cannot be read, the email is left alone and the save returns a warning rather than a plain success.
+- **Two read-before-write checks refuse a second account on an inbox**: `caseVariantOwner` (the same address in another case, through the backend's case-insensitive collation and index) and `inboxOwner` (another account whose current email reduces to the same inbox, claimed or not). Only a move to another inbox is checked, so fixing a typo on an account whose legacy alias shares its inbox stays allowed. Both are best effort: two admins saving at the same moment can both pass.
+- **A refusal by the mailbox index on a stale claim is retried once** (`withStaleClaimRetry`, keyed on `AppError.field === "email_canonical"`): `releaseStaleClaims` corrects holders whose stored value no longer matches their email, suspends (never drops) a claim that would collide, and only touches a holder still in the state it was read in. The backend's periodic pass restores suspended claims.
+- **A partial save is a success with a warning** (`{ ok: true, warning }`), so the sheet closes and the next save is not refused by the stale-expiry guard.
+
 ### Overwriting a password: the hash has to be backend's
 
 `src/server/password.ts` hashes with `bcryptjs` at cost 12, which is what backend gets from `CryptContext(schemes=["bcrypt"])` taking passlib's defaults (`$2b$` ident, 12 rounds - `app/services/auth_service.py`). Both halves matter: the ident because passlib's `needs_update()` would otherwise mark the hash stale, and the cost because an admin-set password should not be quietly weaker than one backend writes on signup. Verified end to end against the backend venv's own `CryptContext`, not just assumed from the `$2b$` prefix.
