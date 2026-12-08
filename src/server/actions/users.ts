@@ -100,8 +100,14 @@ async function releaseStaleClaims(canonical: string): Promise<boolean> {
         // No usable address: the value goes and the claim is suspended, not dropped, as the backend
         // does, so its canonical pass restores the claim once an address is back. Matched on the
         // claim rather than on `email`, which the read converted (a Date arrives as a number).
+        // Still without one at write time: a holder given its address back meanwhile keeps its claim.
         const result = await users.updateOne(
-          { _id: holder._id, email_canonical: canonical, mailbox_claim: true },
+          {
+            _id: holder._id,
+            email: { $not: { $type: "string" } },
+            email_canonical: canonical,
+            mailbox_claim: true,
+          },
           { $set: { mailbox_claim: false }, $unset: { email_canonical: "" } },
         );
         released ||= result.modifiedCount > 0;
@@ -151,16 +157,26 @@ const staleHolderSchema = z.object({ _id: z.string(), email: z.unknown() });
  */
 async function inboxOwner(userId: string, email: string): Promise<boolean> {
   const canonical = canonicalEmail(email);
-  // Candidates by stored value, plus accounts the backend's pass has not given one yet (it fills a
-  // missing value within minutes, so that set stays small); each is judged on its current email.
-  const holders = await findMany({
-    collection: COLLECTIONS.users,
-    schema: staleHolderSchema,
-    filter: { _id: { $ne: toObjectId(userId) }, email_canonical: { $in: [canonical, null] } },
-    projection: { email: 1 },
-    sort: { _id: 1 },
-    limit: 200,
-  });
+  // Candidates by stored value, then accounts with an address the backend's pass has not given a
+  // value yet (it fills one within minutes). Two reads, so email-less accounts, which never get a
+  // value, cannot crowd the real owner out of a shared limit. Each is judged on its current email.
+  const notMe = { _id: { $ne: toObjectId(userId) } };
+  const [byValue, unvalued] = await Promise.all(
+    [
+      { ...notMe, email_canonical: canonical },
+      { ...notMe, email_canonical: null, email: { $type: "string" } },
+    ].map((filter) =>
+      findMany({
+        collection: COLLECTIONS.users,
+        schema: staleHolderSchema,
+        filter,
+        projection: { email: 1 },
+        sort: { _id: 1 },
+        limit: 200,
+      }),
+    ),
+  );
+  const holders = [...byValue, ...unvalued];
   return holders.some((h) => typeof h.email === "string" && canonicalEmail(h.email) === canonical);
 }
 
@@ -238,6 +254,7 @@ export async function updateUser(
     // When the audited read failed (a drifted document), the email alone is read: deciding whether
     // the admin changed it must not depend on unrelated fields.
     let storedEmail: unknown = previous?.email;
+    let emailUnreadable = false;
     if (!previous) {
       try {
         storedEmail = (
@@ -249,13 +266,17 @@ export async function updateUser(
           })
         )?.email;
       } catch (error) {
-        // Unreadable: the change is written on its own below, never a failed save.
+        // Unreadable: whether the admin changed it cannot be told, so the email is left as it is
+        // rather than rewritten and checked against an address nobody asked to change.
         console.warn(`Could not read the email of user ${userId}:`, error);
+        emailUnreadable = true;
       }
     }
     const stored = typeof storedEmail === "string" ? storedEmail : null;
     let emailWrite: "none" | "main" | "normalise" | "unknown" = "main";
-    if (stored === null) {
+    if (emailUnreadable) {
+      emailWrite = "none";
+    } else if (stored === null) {
       emailWrite = "unknown";
     } else if (stored.trim().toLowerCase() === fields.email) {
       emailWrite = stored === fields.email ? "none" : "normalise";

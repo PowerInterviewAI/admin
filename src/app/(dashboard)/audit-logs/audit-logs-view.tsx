@@ -66,7 +66,8 @@ const columns: ColumnDef<AuditLog, unknown>[] = [
   {
     accessorKey: "user_agent",
     header: "Device",
-    cell: ({ row }) => <DeviceLabel userAgent={row.original.user_agent} />,
+    // A row the dashboard wrote itself names no device, and is not an unidentified client.
+    cell: ({ row }) => <DeviceLabel userAgent={row.original.user_agent} fallback="-" />,
   },
   {
     accessorKey: "created_at",
