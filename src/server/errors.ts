@@ -12,11 +12,14 @@ export type AppErrorCode =
 
 export class AppError extends Error {
   readonly code: AppErrorCode;
+  /** For a duplicate key, the field the unique index refused. */
+  readonly field?: string;
 
-  constructor(code: AppErrorCode, message: string) {
+  constructor(code: AppErrorCode, message: string, field?: string) {
     super(message);
     this.name = "AppError";
     this.code = code;
+    this.field = field;
   }
 }
 
@@ -40,7 +43,7 @@ export function describeWriteError(error: unknown, what: string): AppError {
     // `email_canonical` is the backend's mailbox key (one account per inbox); to an admin it is
     // the email that is taken, not an internal field name.
     const label = field === "email_canonical" ? "email" : field ? field.replace(/_/g, " ") : "value";
-    return new AppError("conflict", `Another ${what} already uses that ${label}`);
+    return new AppError("conflict", `Another ${what} already uses that ${label}`, field);
   }
 
   return new AppError("unavailable", error instanceof Error ? error.message : String(error));

@@ -1,5 +1,6 @@
 "use server";
 
+import { MongoServerError } from "mongodb";
 import { refresh } from "next/cache";
 import { z } from "zod";
 
@@ -57,49 +58,66 @@ const expectedExpirySchema = z.number().int().nullable().optional();
  * it (every ten minutes or so); without this an admin putting a freed address on another user is
  * told it is taken and loses the save. Mirrors the backend's `UserCRUD.update`.
  */
-async function withStaleClaimRetry(patch: Record<string, unknown>, write: () => Promise<void>): Promise<void> {
+async function withStaleClaimRetry<T>(patch: Record<string, unknown>, write: () => Promise<T>): Promise<T> {
   try {
-    await write();
+    return await write();
   } catch (error) {
     const canonical = patch.email_canonical;
-    if (!(error instanceof AppError) || error.code !== "conflict" || typeof canonical !== "string") throw error;
+    // Only a refusal by the mailbox index: a taken email is a real conflict, and releasing claims
+    // for it would rewrite unrelated accounts for nothing.
+    const onMailbox = error instanceof AppError && error.code === "conflict" && error.field === "email_canonical";
+    if (!onMailbox || typeof canonical !== "string") throw error;
     if (!(await releaseStaleClaims(canonical))) throw error;
-    await write();
+    return await write();
   }
 }
 
 async function releaseStaleClaims(canonical: string): Promise<boolean> {
   const users = getCollection(COLLECTIONS.users);
   let released = false;
-  const holders = await users
-    .find({ email_canonical: canonical, mailbox_claim: true }, { projection: { email: 1 } })
-    .toArray();
+  let holders;
+  try {
+    holders = await users
+      .find({ email_canonical: canonical, mailbox_claim: true }, { projection: { email: 1 } })
+      .toArray();
+  } catch (error) {
+    console.warn("Could not read stale mailbox claims:", error);
+    return false;
+  }
   for (const holder of holders) {
     const email = holder.email;
-    if (typeof email !== "string") {
-      const result = await users.updateOne(
-        { _id: holder._id, email },
-        { $unset: { email_canonical: "", mailbox_claim: "" } },
-      );
-      released ||= result.modifiedCount > 0;
-      continue;
-    }
-    const current = canonicalEmail(email);
-    if (current === canonical) continue;
     try {
-      const result = await users.updateOne({ _id: holder._id, email }, { $set: { email_canonical: current } });
-      released ||= result.modifiedCount > 0;
-    } catch {
-      // Its own mailbox is claimed by another account: suspend this claim, as the backend does.
-      const result = await users.updateOne(
-        { _id: holder._id, email },
-        { $set: { email_canonical: current, mailbox_claim: false } },
-      );
-      released ||= result.modifiedCount > 0;
+      if (typeof email !== "string") {
+        const result = await users.updateOne(
+          { _id: holder._id, email },
+          { $unset: { email_canonical: "", mailbox_claim: "" } },
+        );
+        released ||= result.modifiedCount > 0;
+        continue;
+      }
+      const current = canonicalEmail(email);
+      if (current === canonical) continue;
+      try {
+        const result = await users.updateOne({ _id: holder._id, email }, { $set: { email_canonical: current } });
+        released ||= result.modifiedCount > 0;
+      } catch (error) {
+        if (!(error instanceof MongoServerError) || error.code !== DUPLICATE_KEY) throw error;
+        // Its own mailbox is claimed by another account: suspend this claim (false, outside the
+        // index) as the backend does; the backend's pass restores it once the mailbox frees.
+        const result = await users.updateOne(
+          { _id: holder._id, email },
+          { $set: { email_canonical: current, mailbox_claim: false } },
+        );
+        released ||= result.modifiedCount > 0;
+      }
+    } catch (error) {
+      console.warn(`Could not release the stale mailbox claim of user ${String(holder._id)}:`, error);
     }
   }
   return released;
 }
+
+const DUPLICATE_KEY = 11000;
 
 /**
  * `expectedExpiresAt` is the end date the sheet opened with. A new end date is written only if
@@ -143,9 +161,15 @@ export async function updateUser(
     // must not lose the rest of the save); when the stored email could not be read, the change is
     // written separately too and reported if it fails. `email_canonical` moves with it: the
     // backend's signup duplicate check reads it.
-    const stored = typeof previous?.email === "string" ? previous.email : null;
+    // When the audited read failed (a drifted document), the email alone is read: deciding whether
+    // the admin changed it must not depend on unrelated fields.
+    const storedEmail = previous
+      ? previous.email
+      : (await getCollection(COLLECTIONS.users).findOne({ _id: toObjectId(userId) }, { projection: { email: 1 } }))
+          ?.email;
+    const stored = typeof storedEmail === "string" ? storedEmail : null;
     let emailWrite: "none" | "main" | "normalise" | "unknown" = "main";
-    if (!previous || stored === null) {
+    if (stored === null) {
       emailWrite = "unknown";
     } else if (stored.trim().toLowerCase() === fields.email) {
       emailWrite = stored === fields.email ? "none" : "normalise";
@@ -161,12 +185,8 @@ export async function updateUser(
     // The plan names the pass being held, so a later hand-set date must not bring it back.
     if (nextExpiresAt === null) patch.subscription_plan = null;
     if (nextExpiresAt !== undefined && expected.data !== undefined) {
-      const written = await updateByIdIf(
-        COLLECTIONS.users,
-        userId,
-        { subscription_expires_at: expected.data },
-        patch,
-        "user",
+      const written = await withStaleClaimRetry(patch, () =>
+        updateByIdIf(COLLECTIONS.users, userId, { subscription_expires_at: expected.data }, patch, "user"),
       );
       if (!written) {
         if (!previous) throw notFound("user");
@@ -179,6 +199,7 @@ export async function updateUser(
     }
 
     let emailNow = emailWrite === "main" ? fields.email : stored ?? fields.email;
+    let emailError: string | null = null;
     if (emailWrite === "normalise" || emailWrite === "unknown") {
       const emailPatch = { email: fields.email, email_canonical: canonicalEmail(fields.email) };
       try {
@@ -186,12 +207,12 @@ export async function updateUser(
         emailNow = fields.email;
       } catch (error) {
         // Normalising is cosmetic since sign-in finds an address case-blind; a real change is not.
+        // Reported after the audit rows and the refresh below: the rest of the save did land.
         if (emailWrite === "unknown") {
-          return failed(
-            `Saved, but the email was not changed: ${error instanceof AppError ? error.message : "it could not be written"}`,
-          );
+          emailError = `Saved, but the email was not changed: ${error instanceof AppError ? error.message : "it could not be written"}`;
+        } else {
+          console.warn(`Could not normalise the email of user ${userId}:`, error);
         }
-        console.warn(`Could not normalise the email of user ${userId}:`, error);
       }
     }
 
@@ -200,6 +221,10 @@ export async function updateUser(
     }
     if (previous && nextExpiresAt !== undefined && previous.subscription_expires_at !== nextExpiresAt) {
       await recordSubscriptionAdjusted(userId, emailNow, previous.subscription_expires_at, nextExpiresAt);
+    }
+    if (emailError) {
+      refresh();
+      return failed(emailError);
     }
   } catch (error) {
     return failed(error instanceof AppError ? error.message : "Could not update this user");
