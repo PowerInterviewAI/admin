@@ -88,11 +88,11 @@ Tabs for the three activity buckets, over a summary strip carrying the matching 
 
 The activity bucket is decided during the server render rather than in the cell, so a badge cannot disagree with the filter that selected it, and hydration cannot disagree with the markup it is hydrating.
 
-### Email marketing (`/emails`)
+### Compose (`/emails`)
 
-Admins only, `/emails/history` included: everything on this page ends in mail leaving the product's own address.
+Admins only, `/emails/history` and `/emails/log` included: everything in this section ends in mail leaving the product's own address, or shows what customers received.
 
-Composes one announcement and sends it through the same layout the product's transactional mail uses.
+Composes one announcement and sends it through the same layout the product's notification emails use.
 
 - **Compose**: subject, one of four severity styles (`info`/`success`/`warning`/`error`), and an HTML body. A starter layout is offered behind a button rather than pre-filled, so placeholder copy cannot be sent by accident
 - **Preview**: the fully rendered email, live, at desktop and mobile widths, with the From/To/Subject envelope above it. Rendered by the same function the send uses, so what is approved is what is delivered
@@ -110,6 +110,10 @@ The three email pages (Compose, Campaigns, Sent emails) share one tab strip at t
 Tabs for every campaign status, over a summary strip carrying the campaign count, how many addresses were on those send lists, and how many were sent and failed. Paginated table of every campaign sent from here, searchable by subject and sortable by recipient count or date, with a sent / failed bar per row. Row click opens the campaign's own page (`/emails/history/[id]`): status, pause / resume / stop and retry, a progress bar with the counts, and every recipient's result, searchable and filterable to sent, failed or not sent, alongside a preview and the HTML that was sent.
 
 A campaign whose Node process went away mid-send is shown as **Interrupted** rather than as still sending, decided from a stale heartbeat on `updated_at`.
+
+### Sent emails (`/emails/log`)
+
+Every email that went to a user, one row each, from the shared `email_logs` collection: backend's notification emails (sign-up codes, payment receipts, expiry alerts), campaign emails, and test sends, split by tabs. Over a summary strip of sent, failed and unconfirmed counts, a table searchable by recipient or subject and filterable by status and date range, exportable as CSV. Row click opens the email as it was sent, rendered with remote images and links turned off, with a link to its campaign for campaign emails.
 
 ### Audit Logs (`/audit-logs`)
 

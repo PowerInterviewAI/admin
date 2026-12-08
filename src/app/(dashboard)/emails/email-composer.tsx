@@ -762,7 +762,7 @@ function CampaignProgressCard({
       ? "Finishing the message being sent right now."
       : "Sending continues even if you navigate away from this page."
     : progress.interrupted
-      ? "The dashboard restarted mid-send. Recipients marked Not sent were never contacted."
+      ? "The dashboard restarted mid-send. Recipients not reached yet were never contacted."
       : progress.status === "paused"
         ? `Nothing is sent while paused. Resume continues with the ${formatNumber(
             notReached,

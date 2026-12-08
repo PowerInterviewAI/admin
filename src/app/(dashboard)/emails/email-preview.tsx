@@ -47,7 +47,7 @@ export function EmailPreview({
       <CardHeader className="border-b pb-4">
         <CardTitle>Preview</CardTitle>
         <CardDescription>
-          Rendered through the same layout the product&apos;s transactional mail uses.
+          Rendered through the same layout the product&apos;s notification emails use.
         </CardDescription>
         <CardAction>
           <div className="flex items-center gap-1 rounded-lg border p-0.5">
