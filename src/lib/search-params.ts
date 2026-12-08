@@ -7,6 +7,7 @@ import {
 } from "@/lib/schemas/audit-log";
 import { objectIdSchema, sortDirSchema } from "@/lib/schemas/common";
 import { emailCampaignStatusSchema } from "@/lib/schemas/email";
+import { emailLogFilterStatusSchema, emailLogSourceSchema } from "@/lib/schemas/email-log";
 import { INTERVIEW_KINDS, INTERVIEW_STATES } from "@/lib/schemas/interview";
 import { paymentBucketSchema, paymentPlanSchema, paymentStatusSchema } from "@/lib/schemas/payment";
 import { userRoleSchema, userStatusSchema } from "@/lib/schemas/user";
@@ -33,6 +34,7 @@ function flatten(raw: RawSearchParams): Record<string, string> {
 
 export const PAGE_SIZE = 20;
 export const AUDIT_LOG_PAGE_SIZE = 25;
+export const EMAIL_LOG_PAGE_SIZE = 25;
 export const PAGE_SIZE_OPTIONS = [20, 25, 50, 100, 200] as const;
 
 const pageSchema = z.coerce.number().int().min(1).catch(1);
@@ -151,9 +153,24 @@ export const interviewsSearchParamsSchema = z.object({
 
 export const emailCampaignsSearchParamsSchema = z.object({
   status: emailCampaignStatusSchema.optional().catch(undefined),
+  /** A campaign whose detail dialog opens with the page, for links from the email log. */
+  campaign: objectIdSchema.optional().catch(undefined),
   sort_by: z.enum(["created_at", "total"]).catch("created_at"),
   sort_dir: sortDirSchema.catch("desc"),
   page: pageSchema,
+});
+
+export const emailLogSearchParamsSchema = z.object({
+  /** Matched against the recipient's address and name, and the subject. */
+  q: z.string().optional().catch(undefined),
+  /** `unknown` finds rows with a status this build does not know, which the summary counts. */
+  status: emailLogFilterStatusSchema.optional().catch(undefined),
+  source: emailLogSourceSchema.optional().catch(undefined),
+  from: dateSchema,
+  to: dateSchema,
+  sort_dir: sortDirSchema.catch("desc"),
+  page: pageSchema,
+  per_page: perPageSchema(EMAIL_LOG_PAGE_SIZE),
 });
 
 export const auditLogsSearchParamsSchema = z.object({
@@ -197,6 +214,7 @@ export type PaymentsSearchParams = z.infer<typeof paymentsSearchParamsSchema>;
 export type SessionsSearchParams = z.infer<typeof sessionsSearchParamsSchema>;
 export type InterviewsSearchParams = z.infer<typeof interviewsSearchParamsSchema>;
 export type AuditLogsSearchParams = z.infer<typeof auditLogsSearchParamsSchema>;
+export type EmailLogSearchParams = z.infer<typeof emailLogSearchParamsSchema>;
 export type DashboardSearchParams = z.infer<typeof dashboardSearchParamsSchema>;
 
 export function parseSearchParams<T>(schema: z.ZodType<T>, raw: RawSearchParams): T {
@@ -231,11 +249,21 @@ export function buildQueryString<T extends z.ZodObject>(
  */
 const LAYOUT_KEYS = new Set(["page", "per_page", "sort_by", "sort_dir", "days", "view"]);
 
+/**
+ * Keys that open something over the list rather than narrowing it (`campaign`: a dialog). Not a
+ * filter, so never counted as one, and not layout either, so clearing the filters drops it.
+ */
+const DIALOG_KEYS = new Set(["campaign"]);
+
 /** How many filters are currently narrowing a list, for the reset button's badge. */
 export function countActiveFilters(params: Record<string, unknown>): number {
   return Object.entries(params).filter(
     ([key, value]) =>
-      !LAYOUT_KEYS.has(key) && value !== undefined && value !== null && value !== "",
+      !LAYOUT_KEYS.has(key) &&
+      !DIALOG_KEYS.has(key) &&
+      value !== undefined &&
+      value !== null &&
+      value !== "",
   ).length;
 }
 

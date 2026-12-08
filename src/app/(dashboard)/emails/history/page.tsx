@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PenLine } from "lucide-react";
+import { Inbox, PenLine } from "lucide-react";
 
 import { ListSummary, shareOf } from "@/components/list-summary";
 import { LinkPending } from "@/components/navigation-progress";
@@ -16,6 +16,7 @@ import { describeEmailSetup } from "@/server/email/transport";
 import {
   countCampaignsTabs,
   getCampaignsSummary,
+  getEmailCampaignRow,
   listEmailCampaigns,
 } from "@/server/queries/email-campaigns";
 
@@ -26,10 +27,19 @@ export const metadata: Metadata = { title: "Email history" };
 export default async function EmailHistoryPage({ searchParams }: PageProps<"/emails/history">) {
   const params = parseSearchParams(emailCampaignsSearchParamsSchema, await searchParams);
 
-  const [page, summary, tabCounts] = await Promise.all([
+  let linkedCampaignFailed = false;
+  const [page, summary, tabCounts, linkedCampaign] = await Promise.all([
     listEmailCampaigns(params),
     getCampaignsSummary(params),
     countCampaignsTabs(params),
+    // A failed read only fails to open the dialog (the view says so), not the whole page.
+    params.campaign
+      ? getEmailCampaignRow(params.campaign).catch((error: unknown) => {
+          console.error(`Could not read linked campaign ${params.campaign}`, error);
+          linkedCampaignFailed = true;
+          return null;
+        })
+      : null,
   ]);
 
   // The stored campaign body is the fragment the admin wrote, not the document that was sent, so
@@ -44,11 +54,18 @@ export default async function EmailHistoryPage({ searchParams }: PageProps<"/ema
         title="Email history"
         description="Every campaign sent from this dashboard, with the delivery result for each recipient."
         actions={
-          <Button variant="outline" nativeButton={false} render={<Link href="/emails" />}>
-            <PenLine data-icon="inline-start" />
-            Compose
-            <LinkPending />
-          </Button>
+          <>
+            <Button variant="outline" nativeButton={false} render={<Link href="/emails" />}>
+              <PenLine data-icon="inline-start" />
+              Compose
+              <LinkPending />
+            </Button>
+            <Button variant="outline" nativeButton={false} render={<Link href="/emails/log" />}>
+              <Inbox data-icon="inline-start" />
+              Email log
+              <LinkPending />
+            </Button>
+          </>
         }
       />
 
@@ -89,6 +106,8 @@ export default async function EmailHistoryPage({ searchParams }: PageProps<"/ema
         tabCounts={tabCounts}
         appName={appName}
         year={new Date().getFullYear()}
+        linkedCampaign={linkedCampaign}
+        linkedCampaignFailed={linkedCampaignFailed}
       />
     </div>
   );

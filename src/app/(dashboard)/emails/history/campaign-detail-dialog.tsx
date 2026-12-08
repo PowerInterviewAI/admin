@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -35,6 +36,9 @@ interface CampaignDetailDialogProps {
   /** The same campaign with its delivery log, once the round trip finishes. */
   detail: EmailCampaign | null;
   isLoading: boolean;
+  /** Why the delivery log could not be loaded, shown with a Try again button. */
+  loadError: string | null;
+  onRetryLoad: () => void;
   /** Header and footer text of the email layout, for re-rendering what was sent. */
   appName: string;
   /** Footer year for a campaign with no recorded send date. Read on the server, never here. */
@@ -48,6 +52,8 @@ export function CampaignDetailDialog({
   campaign,
   detail,
   isLoading,
+  loadError,
+  onRetryLoad,
   appName,
   year,
   onRetry,
@@ -57,7 +63,7 @@ export function CampaignDetailDialog({
     <Dialog open={!!campaign} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-2xl">
         {campaign && (
-          <>
+          <div className="-m-4 flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col gap-4 overflow-y-auto p-4">
             <DialogHeader>
               <DialogTitle className="pr-8">{campaign.subject}</DialogTitle>
               <DialogDescription>
@@ -104,15 +110,24 @@ export function CampaignDetailDialog({
 
             {campaign.error && <p className="text-sm text-destructive">{campaign.error}</p>}
 
-            {/* Keyed by campaign so switching rows resets the tab and the filter. */}
-            <CampaignBody
-              key={campaign._id}
-              detail={detail}
-              isLoading={isLoading}
-              appName={appName}
-              year={year}
-            />
-          </>
+            {loadError && !isLoading && !detail ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm">
+                <span className="text-destructive">{loadError}</span>
+                <Button variant="outline" size="sm" onClick={onRetryLoad}>
+                  Try again
+                </Button>
+              </div>
+            ) : (
+              // Keyed by campaign so switching rows resets the tab and the filter.
+              <CampaignBody
+                key={campaign._id}
+                detail={detail}
+                isLoading={isLoading}
+                appName={appName}
+                year={year}
+              />
+            )}
+          </div>
         )}
       </DialogContent>
     </Dialog>

@@ -200,6 +200,32 @@ async function main() {
   check("counters", [doc.status, doc.sent_count, doc.failed_count], ["completed", 2, 2]);
   check("RCPT attempts seen by server", emails.map((e) => rcptAttempts.get(e)), [1, 3, 1, 3]);
 
+  // One email log row per recipient with the final outcome, not one per attempt.
+  const logRows = async (campaignId: string) =>
+    (
+      await getDb()
+        .collection("email_logs")
+        .find({ campaign_id: toObjectId(campaignId) })
+        .sort({ created_at: 1, _id: 1 })
+        .toArray()
+    ).map((row) => `${String(row.to_email).split("@")[0]}:${row.status}:${row.source}`);
+  // The campaign reads completed before its last log insert has landed: the run settles those
+  // after `finish`, so wait for the count rather than read once.
+  const waitForLogRows = async (campaignId: string, count: number) => {
+    for (let tries = 0; tries < 50; tries += 1) {
+      const rows = await logRows(campaignId);
+      if (rows.length >= count) return rows;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return logRows(campaignId);
+  };
+  check("email log rows", await waitForLogRows(id, 4), [
+    "ok:sent:campaign",
+    "flaky:sent:campaign",
+    "bounce:failed:campaign",
+    "down:failed:campaign",
+  ]);
+
   console.log("\n== 2. manual retry of the failed rows ==");
   script.set("bounce@t.test", [250]);
   script.set("down@t.test", [250]);
@@ -224,6 +250,14 @@ async function main() {
   ]);
   check("already-sent rows were not re-sent", [rcptAttempts.get("ok@t.test") ?? 0, rcptAttempts.get("flaky@t.test") ?? 0], [0, 0]);
   check("deliveries per address overall", emails.map((e) => delivered.get(e) ?? 0), [1, 1, 1, 1]);
+  check("email log adds a row per retried recipient", await waitForLogRows(id, 6), [
+    "ok:sent:campaign",
+    "flaky:sent:campaign",
+    "bounce:failed:campaign",
+    "down:failed:campaign",
+    "bounce:sent:campaign",
+    "down:sent:campaign",
+  ]);
 
   const again = await retryCampaign(id, config);
   check("retry on a fully sent campaign is refused", again.ok ? "ok" : again.error, "Every recipient of this campaign was already reached");

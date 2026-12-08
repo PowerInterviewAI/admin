@@ -93,6 +93,21 @@ export function countCampaignsTabs(params: EmailCampaignsSearchParams) {
   );
 }
 
+/**
+ * One campaign as a table row, for a dialog opened by a link. Without the delivery log, like the
+ * table's rows: the page re-reads this on every refresh while the link is open, and the dialog
+ * loads the log itself, as it does for a clicked row.
+ */
+export async function getEmailCampaignRow(campaignId: string): Promise<EmailCampaignRow | null> {
+  const campaign = await findOne({
+    collection: COLLECTIONS.emailCampaigns,
+    schema: emailCampaignSchema,
+    filter: { _id: toObjectId(campaignId) },
+    projection: WITHOUT_RECIPIENTS,
+  });
+  return campaign ? toRow(campaign, heartbeatTimeoutMs()) : null;
+}
+
 /** The full document, delivery log included. Read only when a campaign's detail dialog opens. */
 export async function getEmailCampaign(campaignId: string): Promise<EmailCampaign | null> {
   return findOne({

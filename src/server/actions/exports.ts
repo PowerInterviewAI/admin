@@ -4,6 +4,7 @@ import { type ActionData, failed, succeeded } from "@/lib/action-result";
 import { type CsvValue, csvFilename, toCsv } from "@/lib/csv";
 import {
   auditLogsSearchParamsSchema,
+  emailLogSearchParamsSchema,
   interviewsSearchParamsSchema,
   paymentsSearchParamsSchema,
   sessionsSearchParamsSchema,
@@ -12,6 +13,7 @@ import {
 import { denyUnless } from "@/server/auth/guard";
 import { AppError } from "@/server/errors";
 import { listAuditLogs } from "@/server/queries/audit-logs";
+import { listEmailLogs } from "@/server/queries/email-logs";
 import { listInterviews } from "@/server/queries/interviews";
 import { getLiveState } from "@/server/queries/live";
 import { listPayments } from "@/server/queries/payments";
@@ -285,5 +287,39 @@ export async function exportAuditLogsCsv(input: unknown): Promise<ActionData<Csv
     );
   } catch (error) {
     return describe(error, "audit logs");
+  }
+}
+
+export async function exportEmailLogsCsv(input: unknown): Promise<ActionData<CsvExport>> {
+  // The email log's own gate: recipients and subjects are the content of customers' inboxes. The
+  // bodies stay out of the file; the dialog is where one is read.
+  const denied = await denyUnless("emails:send");
+  if (denied) return denied;
+
+  const params = emailLogSearchParamsSchema.safeParse(input);
+  if (!params.success) return failed("Those filters are not valid");
+
+  try {
+    const page = await listEmailLogs({ ...params.data, page: 1, per_page: EXPORT_LIMIT });
+    return succeeded(
+      build(
+        "email-log",
+        ["When", "Status", "Source", "Type", "From", "To", "Recipient name", "Subject", "Error", "ID"],
+        page.items.map((log) => [
+          csvDate(log.created_at),
+          log.status,
+          log.source,
+          log.email_type,
+          log.from_email,
+          log.to_email,
+          log.to_name,
+          log.subject,
+          log.error,
+          log._id,
+        ]),
+      ),
+    );
+  } catch (error) {
+    return describe(error, "email log");
   }
 }

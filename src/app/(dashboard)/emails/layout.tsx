@@ -5,7 +5,7 @@ import { PermissionGate } from "@/components/permission-gate";
 // campaign shows as interrupted at the limit and Retry sends the rest.
 export const maxDuration = 300;
 
-/** Covers `/emails/history` too: the gate is on the segment, not on the page. */
+/** Covers `/emails/history` and `/emails/log` too: the gate is on the segment, not on the page. */
 export default function EmailsLayout({ children }: LayoutProps<"/emails">) {
   return <PermissionGate need="emails:send">{children}</PermissionGate>;
 }

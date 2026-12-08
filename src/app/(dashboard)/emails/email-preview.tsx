@@ -139,6 +139,98 @@ function ViewportButton({
   );
 }
 
+// `img-src data:` and `font-src data:` keep inline assets, which reach nobody; everything else that
+// would leave the frame is refused.
+const NO_REMOTE_FETCHES = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
+
+/** `rel` values that make the browser contact a host, which `default-src` does not govern. */
+const CONNECTING_RELS = ["preconnect", "dns-prefetch", "prefetch", "prerender", "preload", "modulepreload"];
+
+/**
+ * A copy of the email that cannot reach any other host, for mail someone else sent.
+ *
+ * Parsed rather than patched with patterns: `DOMParser` builds an inert document (nothing in it
+ * loads or runs), so each thing that could leave is removed by what it is. Meta refreshes and
+ * resource hints go, because the CSP does not cover navigation or hints. Links lose their `href`, so
+ * no click, middle-click or context-menu action can follow a tracked URL.
+ *
+ * The result is a document, never re-serialized: parsing HTML twice can build a different tree the
+ * second time (text in one parse, a `<link>` in the next), which would bring back what was removed.
+ * `fillFrame` moves its nodes into the frame as they are.
+ */
+function sanitizeEmail(html: string): Document {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  for (const meta of doc.querySelectorAll("meta[http-equiv]")) {
+    if (meta.getAttribute("http-equiv")?.trim().toLowerCase() === "refresh") meta.remove();
+  }
+  for (const link of doc.querySelectorAll<HTMLLinkElement>("link[rel]")) {
+    if (CONNECTING_RELS.some((rel) => link.relList.contains(rel))) link.remove();
+  }
+  // Every `href` by its local name, which also catches an SVG link's namespaced `xlink:href` that
+  // an `[href]` selector misses.
+  for (const element of doc.querySelectorAll("*")) {
+    for (const attribute of [...element.attributes]) {
+      if (attribute.localName === "href") element.removeAttributeNode(attribute);
+    }
+  }
+  // Content no selector here reaches, which the frame would still render: nested documents
+  // (`srcdoc`), templates (a declarative shadow root renders its template's links), and SVG
+  // animation, which can set an `href` back without any script.
+  const unreachable =
+    "base, iframe, frame, frameset, object, embed, template, set, animate, animateMotion, animateTransform";
+  for (const nested of doc.querySelectorAll(unreachable)) nested.remove();
+  return doc;
+}
+
+/**
+ * What the frame parses: the email's own doctype, so it renders in the same mode, and the CSP,
+ * which then governs every node `fillFrame` adds. Nothing of the email itself.
+ */
+function frameSkeleton(email: Document): string {
+  return `${doctypeOf(email)}<html><head><meta http-equiv="Content-Security-Policy" content="${NO_REMOTE_FETCHES}"></head><body></body></html>`;
+}
+
+/** Moves the sanitized email into the loaded skeleton, without parsing it again. */
+function fillFrame(frame: Document, email: Document) {
+  for (const attribute of email.documentElement.attributes) {
+    frame.documentElement.setAttribute(attribute.name, attribute.value);
+  }
+  for (const node of email.head.childNodes) frame.head.append(frame.importNode(node, true));
+  frame.body.replaceWith(frame.importNode(email.body, true));
+}
+
+/**
+ * The backstop for anything the sanitizer misses: a click, middle-click or other button on a link
+ * goes nowhere. `composedPath` reaches into shadow roots, and the node type is checked rather than
+ * `instanceof Element`, since the frame's nodes come from its own realm.
+ */
+function blockLinkActivation(doc: Document) {
+  const stop = (event: Event) => {
+    for (const node of event.composedPath()) {
+      const name = (node as Node).nodeType === 1 ? (node as Element).localName : "";
+      if (name === "a" || name === "area") {
+        event.preventDefault();
+        return;
+      }
+    }
+  };
+  doc.addEventListener("click", stop, true);
+  doc.addEventListener("auxclick", stop, true);
+}
+
+function doctypeOf(doc: Document): string {
+  const type = doc.doctype;
+  if (!type) return "";
+  // The identifiers come from the email, and a quote or `>` in one would end the doctype early and
+  // put the rest into the skeleton as markup; such a doctype is written without them.
+  const safe = (id: string) => (/["<>]/.test(id) ? "" : id);
+  const name = /^[A-Za-z]+$/.test(type.name) ? type.name : "html";
+  const publicId = safe(type.publicId);
+  const systemId = safe(type.systemId);
+  if (publicId) return `<!DOCTYPE ${name} PUBLIC "${publicId}"${systemId ? ` "${systemId}"` : ""}>`;
+  return systemId ? `<!DOCTYPE ${name} SYSTEM "${systemId}">` : `<!DOCTYPE ${name}>`;
+}
+
 /**
  * Renders the email in an isolated document.
  *
@@ -161,22 +253,38 @@ export function PreviewFrame({
   html,
   width,
   className,
+  blockRemote = false,
 }: {
   html: string;
   width: number;
   /** Height override, for the shorter frame the campaign detail dialog has room for. */
   className?: string;
+  /**
+   * For mail someone else sent (the email log): opening it must not fire its tracking pixels,
+   * send the admin's address to the hosts its images are on, or follow a tracked link. See
+   * `sanitizeEmail`.
+   */
+  blockRemote?: boolean;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const scrollTop = useRef(0);
+  // The sanitized email waiting for its skeleton to load, when `blockRemote` is on.
+  const pendingEmail = useRef<Document | null>(null);
 
   useEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
 
     scrollTop.current = frame.contentDocument?.documentElement.scrollTop ?? 0;
-    frame.srcdoc = html;
-  }, [html]);
+    if (blockRemote) {
+      const email = sanitizeEmail(html);
+      pendingEmail.current = email;
+      frame.srcdoc = frameSkeleton(email);
+    } else {
+      pendingEmail.current = null;
+      frame.srcdoc = html;
+    }
+  }, [html, blockRemote]);
 
   return (
     <iframe
@@ -188,7 +296,13 @@ export function PreviewFrame({
       // through a ref that an effect above also reads.
       onLoad={(event) => {
         const doc = event.currentTarget.contentDocument;
-        if (doc) doc.documentElement.scrollTop = scrollTop.current;
+        if (!doc) return;
+        // Only the skeleton carries the CSP; an initial about:blank load must never receive the email.
+        if (blockRemote && pendingEmail.current && doc.URL === "about:srcdoc") {
+          fillFrame(doc, pendingEmail.current);
+          blockLinkActivation(doc);
+        }
+        doc.documentElement.scrollTop = scrollTop.current;
       }}
       className={cn(
         "h-144 max-w-full shrink-0 rounded-md border bg-white transition-[width] duration-200",
