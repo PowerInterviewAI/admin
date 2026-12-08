@@ -1,23 +1,80 @@
-// Gmail ignores dots in the local part and serves googlemail.com as the same mailbox.
+// Mirrors `canonical_email` in the backend's `app/utils/email.py`; a change to the rule is both
+// files. Gmail ignores dots in the local part.
 const GMAIL_DOMAINS = new Set(["gmail.com", "googlemail.com"]);
 
+// Providers that deliver `name+tag@` to `name@`. Only these have the tag stripped: elsewhere `+`
+// can be part of a different mailbox's name.
+const PLUS_TAG_DOMAINS = new Set([
+  ...GMAIL_DOMAINS,
+  "outlook.com",
+  "hotmail.com",
+  "live.com",
+  "msn.com",
+  "icloud.com",
+  "me.com",
+  "mac.com",
+  "proton.me",
+  "protonmail.com",
+  "protonmail.ch",
+  "pm.me",
+  "fastmail.com",
+  "fastmail.fm",
+  "zohomail.com",
+  "yandex.com",
+  "yandex.ru",
+  "ya.ru",
+  "yandex.by",
+  "yandex.kz",
+  "yandex.ua",
+  "outlook.co.uk",
+  "outlook.de",
+  "outlook.fr",
+  "outlook.es",
+  "outlook.it",
+  "hotmail.co.uk",
+  "hotmail.de",
+  "hotmail.fr",
+  "hotmail.es",
+  "hotmail.it",
+  "live.co.uk",
+  "live.de",
+  "live.fr",
+]);
+
+// Domains one provider serves the same inbox under, folded onto one. Outlook, Hotmail and Live
+// are absent on purpose: the same name on each is a different account.
+const DOMAIN_FAMILIES: Record<string, string> = {
+  "googlemail.com": "gmail.com",
+  "protonmail.com": "proton.me",
+  "protonmail.ch": "proton.me",
+  "pm.me": "proton.me",
+  "me.com": "icloud.com",
+  "mac.com": "icloud.com",
+  "yandex.ru": "yandex.com",
+  "ya.ru": "yandex.com",
+  "yandex.by": "yandex.com",
+  "yandex.kz": "yandex.com",
+  "yandex.ua": "yandex.com",
+};
+
 /**
- * The mailbox an address delivers to. Mirrors `canonical_email` in the backend's
- * `app/utils/email.py`, which stores it as `users.email_canonical` and matches signups against it
- * so a plus-tag or a Gmail dot cannot open a second account (and a second free trial) on one
- * inbox. An admin edit to `email` has to move it too, or the old mailbox stays reserved and the
- * new one is not.
+ * The mailbox an address delivers to, stored as `users.email_canonical`. The backend matches
+ * signups against it so a plus-tag or a Gmail dot cannot open a second account (and a second free
+ * trial) on one inbox, so an admin edit to `email` has to move it too. The backend also re-derives
+ * it every few minutes, which corrects anything this misses.
+ *
+ * Lowercased but not trimmed, like the backend; the edit schema trims the address before it gets
+ * here. A trailing root dot is dropped from any domain.
  */
 export function canonicalEmail(email: string): string {
-  const lowered = email.trim().toLowerCase();
+  const lowered = email.toLowerCase();
   const at = lowered.lastIndexOf("@");
   if (at <= 0) return lowered;
   let local = lowered.slice(0, at);
   let domain = lowered.slice(at + 1);
-  local = local.split("+", 1)[0] || local;
-  if (GMAIL_DOMAINS.has(domain)) {
-    local = local.replaceAll(".", "") || local;
-    domain = "gmail.com";
-  }
+  if (domain.endsWith(".")) domain = domain.slice(0, -1);
+  if (PLUS_TAG_DOMAINS.has(domain)) local = local.split("+", 1)[0] || local;
+  if (GMAIL_DOMAINS.has(domain)) local = local.replaceAll(".", "") || local;
+  domain = DOMAIN_FAMILIES[domain] ?? domain;
   return `${local}@${domain}`;
 }

@@ -100,7 +100,9 @@ export type UserRow = z.infer<typeof userRowSchema>;
  */
 export const userPatchSchema = z.object({
   username: z.string().min(1, "Username is required"),
-  email: z.email("Enter a valid email"),
+  // Trimmed and lowercased as the backend stores it: login lowercases what is typed and matches
+  // exactly, so a mixed-case address saved here could never sign in.
+  email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")),
   status: userStatusSchema,
   // These three are optional, and left out unless the admin changed them: backend moves each on
   // its own (a payment or the free time running out promotes a trial user; the meter spends free
