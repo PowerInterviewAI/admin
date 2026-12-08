@@ -22,7 +22,9 @@ export function AppShell({
   return (
     <SidebarProvider>
       <AppSidebar pendingCount={pendingCount} />
-      <SidebarInset>
+      {/* `min-w-0`: a flex item otherwise grows to its content's min-content width, so one wide
+          table widened the whole page instead of scrolling inside its own box. */}
+      <SidebarInset className="min-w-0">
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger />
           <div className="ml-auto flex items-center gap-1">

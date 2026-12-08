@@ -30,7 +30,7 @@ const columns: ColumnDef<EmailLogRow, unknown>[] = [
     accessorKey: "to_email",
     header: "Recipient",
     cell: ({ row }) => (
-      <div className="flex max-w-64 flex-col">
+      <div className="flex max-w-60 flex-col">
         <span className="truncate font-medium" title={row.original.to_email}>
           {row.original.to_email}
         </span>
@@ -47,7 +47,11 @@ const columns: ColumnDef<EmailLogRow, unknown>[] = [
     header: "Subject",
     cell: ({ row }) => (
       <span
-        className={cn("block max-w-md truncate", !row.original.subject && "text-muted-foreground")}
+        // Narrower below 2xl so the default columns fit a 1280px screen without scrolling.
+        className={cn(
+          "block max-w-xs truncate 2xl:max-w-md",
+          !row.original.subject && "text-muted-foreground",
+        )}
         title={row.original.subject || undefined}
       >
         {row.original.subject || "(No subject)"}

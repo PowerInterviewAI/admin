@@ -4,7 +4,7 @@ import { type ActionData, failed, succeeded } from "@/lib/action-result";
 import { type EmailLog } from "@/lib/schemas/email-log";
 import { objectIdSchema } from "@/lib/schemas/common";
 import { denyUnless } from "@/server/auth/guard";
-import { AppError, notFound } from "@/server/errors";
+import { AppError } from "@/server/errors";
 import { getEmailLog } from "@/server/queries/email-logs";
 
 /**
@@ -20,7 +20,8 @@ export async function loadEmailLog(id: unknown): Promise<ActionData<EmailLog>> {
 
   try {
     const log = await getEmailLog(parsed.data);
-    if (!log) throw notFound("email");
+    // Swept after the retention window, so a row opened from a page loaded earlier can be gone.
+    if (!log) return failed("This email is no longer in the log.");
     return succeeded(log);
   } catch (error) {
     return failed(error instanceof AppError ? error.message : "Could not read this email");
