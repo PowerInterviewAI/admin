@@ -241,14 +241,22 @@ export async function sendEmail({
     signal,
   );
 
-  if (!response.ok) throw await toSendError(response);
+  if (!response.ok) {
+    const error = await toSendError(response);
+    // Resend keeps only successful requests under a key, so this 409 means an earlier send under
+    // the same key went out and the body has changed since (the sender or app name, the template,
+    // the footer's year). The recipient already has the email; sending again would duplicate it.
+    if (idempotencyKey && error.status === 409 && error.code === "invalid_idempotent_request") return;
+    throw error;
+  }
   // Drained so the connection goes back to the pool; the email id is not used.
   await response.text().catch(() => "");
 }
 
 /**
  * Checks the key without sending, so a bad key fails before any recipient. A key restricted to
- * sending cannot list domains and answers `restricted_api_key`, which proves it is a real key.
+ * sending cannot list domains and answers 401 `restricted_api_key`, which proves it is a real key.
+ * Resend uses the same name, with a 403, for a key that is no longer active: that one fails.
  */
 export async function verifyTransport(config: EmailConfig): Promise<void> {
   const response = await callResend(config, "/domains", { method: "GET" });
@@ -257,7 +265,7 @@ export async function verifyTransport(config: EmailConfig): Promise<void> {
     return;
   }
   const error = await toSendError(response);
-  if (error.code === "restricted_api_key") return;
+  if (error.status === 401 && error.code === "restricted_api_key") return;
   throw error;
 }
 

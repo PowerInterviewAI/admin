@@ -26,6 +26,7 @@ import {
   EmailSendError,
   describeSendError,
   isTransientSendError,
+  sendEmail,
   verifyTransport,
 } from "../src/server/email/transport";
 
@@ -37,10 +38,12 @@ import {
 // as Resend does.
 const API_KEY = "selftest";
 const RESTRICTED_KEY = "selftest-restricted";
+const INACTIVE_KEY = "selftest-inactive";
 const script = new Map<string, number[]>();
 const sendAttempts = new Map<string, number>();
 const delivered = new Map<string, number>();
-const succeededKeys = new Set<string>();
+// Each successful key, with the body it succeeded with: Resend refuses the same key with another body.
+const succeededKeys = new Map<string, string>();
 const inFlightKeys = new Set<string>();
 
 function nextReply(addr: string): number {
@@ -68,6 +71,9 @@ const server = http.createServer((req, res) => {
   req.on("data", (chunk) => (raw += chunk));
   req.on("end", () => {
     const auth = req.headers.authorization ?? "";
+    if (auth === `Bearer ${INACTIVE_KEY}`) {
+      return fail(403, "restricted_api_key", "API key is not active");
+    }
     if (auth !== `Bearer ${API_KEY}` && auth !== `Bearer ${RESTRICTED_KEY}`) {
       return fail(403, "invalid_api_key", "API key is invalid");
     }
@@ -85,6 +91,9 @@ const server = http.createServer((req, res) => {
     const idemKey = typeof key === "string" ? key : null;
     if (idemKey && succeededKeys.has(idemKey)) {
       sendAttempts.set(addr, (sendAttempts.get(addr) ?? 0) + 1);
+      if (succeededKeys.get(idemKey) !== raw) {
+        return fail(409, "invalid_idempotent_request", "Same idempotency key used with a different request payload");
+      }
       return reply(200, { id: `replayed-${idemKey}` });
     }
     if (idemKey && inFlightKeys.has(idemKey)) {
@@ -94,7 +103,7 @@ const server = http.createServer((req, res) => {
     const code = nextReply(addr);
     if (code === 200 || code === -1) {
       delivered.set(addr, (delivered.get(addr) ?? 0) + 1);
-      if (idemKey) succeededKeys.add(idemKey);
+      if (idemKey) succeededKeys.set(idemKey, raw);
       if (code === 200) return reply(200, { id: `email-${addr}` });
       return; // accepted, but the answer never comes
     }
@@ -472,6 +481,23 @@ async function main() {
     );
   check("a full-access key passes", await keyCheck(API_KEY), "ok");
   check("a sending-only key passes", await keyCheck(RESTRICTED_KEY), "ok");
+  check(
+    "a key that is no longer active is refused, though Resend calls it restricted_api_key too",
+    await keyCheck(INACTIVE_KEY),
+    "Resend rejected the API key (403 restricted_api_key). Check RESEND_API_KEY in .env.local.",
+  );
+  const changedBodyAddr = "changed-body@example.test";
+  const changedBodySend = (html: string) =>
+    sendEmail({ config, toEmail: changedBodyAddr, subject: "s", html, idempotencyKey: "selftest/changed-body" });
+  await changedBodySend("<p>first</p>");
+  check(
+    "a key that already went out with another body counts as delivered, not sent twice",
+    await changedBodySend("<p>second</p>").then(
+      () => delivered.get(changedBodyAddr) ?? 0,
+      (error: unknown) => describeSendError(error),
+    ),
+    1,
+  );
   check(
     "a bad key is named",
     await keyCheck("wrong"),
