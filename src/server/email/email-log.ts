@@ -84,7 +84,7 @@ export async function recordReplayFromEarlier(campaignId: string, toEmail: strin
 }
 
 /** How `describeSendError` words a failure Resend answered: a refusal, or a rejected key. */
-const ANSWERED_ERROR = /^Resend (?:refused the email|rejected the API key) \((\d{3}) ([a-z_]+)\)/;
+const ANSWERED_ERROR = /^Resend (?:refused the email|rejected the API key) \((\d{3}) ([a-z0-9_]+)\)/;
 
 /** Whether a logged error is an answer the runner does not retry, read back from its wording. */
 function isFinalRefusal(error: string): boolean {
