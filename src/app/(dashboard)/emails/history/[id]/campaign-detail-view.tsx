@@ -42,14 +42,23 @@ const DELIVERY_STATUS: Record<EmailDelivery["status"], { label: string; classNam
   pending: { label: "Not sent", className: "text-muted-foreground" },
 };
 
+/** The sender and Reply-To this install sends with now, for a campaign that kept none of its own. */
+export interface CurrentEnvelope {
+  fromName: string;
+  fromAddress: string;
+  replyTo: string;
+}
+
 export function CampaignDetailView({
   campaign: rendered,
   appName,
+  current,
   year,
 }: {
   /** The campaign with its delivery log, as of the last server render. */
   campaign: EmailCampaignRow;
   appName: string;
+  current: CurrentEnvelope;
   /** Footer year for a campaign with no recorded send date. Read on the server, never here. */
   year: number;
 }) {
@@ -116,6 +125,8 @@ export function CampaignDetailView({
             />
           </dl>
 
+          <Envelope campaign={campaign} current={current} />
+
           {campaign.interrupted && (
             <p className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
               This run stopped before it finished, most likely because the dashboard restarted
@@ -135,7 +146,7 @@ export function CampaignDetailView({
         </CardContent>
       </Card>
 
-      <CampaignTabs campaign={rendered} appName={appName} year={year} />
+      <CampaignTabs campaign={rendered} appName={appName} replyTo={current.replyTo} year={year} />
     </div>
   );
 }
@@ -151,13 +162,41 @@ function Figure({ label, value, alert }: { label: string; value: number; alert?:
   );
 }
 
+/**
+ * Who the campaign went out as, and what a Retry or Resume sends as: the stored envelope when the
+ * campaign kept one (it has a `reply_to`), otherwise today's settings (see `claimAndStart`).
+ */
+function Envelope({ campaign, current }: { campaign: EmailCampaignRow; current: CurrentEnvelope }) {
+  const kept = Boolean(campaign.reply_to);
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+      <dt className="text-muted-foreground">From</dt>
+      <dd className="truncate">
+        {campaign.from_name || "-"}{" "}
+        <span className="text-muted-foreground">&lt;{campaign.from_email || "-"}&gt;</span>
+      </dd>
+      <dt className="text-muted-foreground">Reply-To</dt>
+      <dd className="truncate">{kept ? campaign.reply_to : "None"}</dd>
+      {!kept && (
+        <dd className="col-span-2 text-muted-foreground">
+          Sent before campaigns kept their sender: a Retry or Resume sends as {current.fromName}{" "}
+          &lt;{current.fromAddress}&gt;, Reply-To {current.replyTo}.
+        </dd>
+      )}
+    </dl>
+  );
+}
+
 function CampaignTabs({
   campaign,
   appName,
+  replyTo,
   year,
 }: {
   campaign: EmailCampaignRow;
   appName: string;
+  /** Today's Reply-To, for the footer of a campaign that stored none. */
+  replyTo: string;
   year: number;
 }) {
   // What was handed to Resend, rebuilt from the stored fragment through the same renderer the send
@@ -175,9 +214,9 @@ function CampaignTabs({
         template: campaign.template,
         year: campaign.created_at ? new Date(campaign.created_at).getFullYear() : year,
         // The address the campaign was sent with, not today's setting. A campaign from before it was
-        // stored is shown with today's support inbox: like the rest of this preview it is
-        // re-rendered through the current layout, not a copy of the bytes that went out.
-        supportEmail: campaign.reply_to || undefined,
+        // stored is shown with today's Reply-To, what a re-run would send: like the rest of this
+        // preview it is re-rendered through the current layout, not a copy of the bytes that went out.
+        supportEmail: campaign.reply_to || replyTo,
       }),
     [
       appName,
@@ -186,6 +225,7 @@ function CampaignTabs({
       campaign.template,
       campaign.created_at,
       campaign.reply_to,
+      replyTo,
       year,
     ],
   );
