@@ -3,11 +3,9 @@ import { connection } from "next/server";
 
 import { PageHeader } from "@/components/page-header";
 import { describeEmailSetup } from "@/server/email/transport";
-import { listRecentEmailCampaigns } from "@/server/queries/email-campaigns";
 import { countMailableUsers, searchMailableUsers } from "@/server/queries/email-recipients";
 
 import { EmailComposer } from "./email-composer";
-import { RecentCampaigns } from "./recent-campaigns";
 
 export const metadata: Metadata = { title: "Compose email" };
 
@@ -19,10 +17,9 @@ export default async function EmailsPage() {
 
   const setup = describeEmailSetup();
 
-  const [mailableCount, initialRecipients, recent] = await Promise.all([
+  const [mailableCount, initialRecipients] = await Promise.all([
     countMailableUsers(),
     searchMailableUsers(""),
-    listRecentEmailCampaigns(),
   ]);
 
   return (
@@ -30,8 +27,8 @@ export default async function EmailsPage() {
       <PageHeader
         title="Compose email"
         description="Write a message, check the preview, and send it to one user, a few, or everyone active."
-        // The composer holds an unsent campaign in client state, and the campaign counters below
-        // it already poll for themselves.
+        // The composer holds an unsent campaign in client state, and its progress card polls for
+        // itself.
         autoRefresh={false}
       />
 
@@ -41,8 +38,6 @@ export default async function EmailsPage() {
         initialRecipients={initialRecipients}
         year={new Date().getFullYear()}
       />
-
-      <RecentCampaigns campaigns={recent} />
     </div>
   );
 }

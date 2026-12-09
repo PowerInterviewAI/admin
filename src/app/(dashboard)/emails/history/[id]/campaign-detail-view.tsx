@@ -87,7 +87,11 @@ export function CampaignDetailView({
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <CampaignRunControls campaign={{ ...campaign, id: campaign._id }} />
+              <CampaignRunControls
+                campaign={{ ...campaign, id: campaign._id }}
+                // The delivery log only arrives with a server render.
+                onChange={() => router.refresh()}
+              />
               {canRetryCampaign(campaign) && (
                 <RetryCampaignButton campaign={campaign} onConfirm={retry} />
               )}

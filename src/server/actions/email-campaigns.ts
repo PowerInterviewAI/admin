@@ -1,6 +1,5 @@
 "use server";
 
-import { refresh } from "next/cache";
 import { after } from "next/server";
 
 import { type ActionData, type ActionResult, failed, ok, succeeded } from "@/lib/action-result";
@@ -216,7 +215,6 @@ export async function startEmailCampaign(
     schedule: after,
   });
 
-  refresh();
   return succeeded({
     id: campaignId,
     status: "sending",
@@ -281,8 +279,11 @@ type CampaignOperation = (
 ) => Promise<ActionData<EmailCampaignProgress>>;
 
 /**
- * The actions' half of every campaign control: the permission, the config, and the refresh. What
- * each operation does lives in `campaign-control.ts`.
+ * The actions' half of every campaign control: the permission and the config. What each operation
+ * does lives in `campaign-control.ts`.
+ *
+ * No `refresh()`: the campaign page asks for one itself, and on `/emails` a re-render has nothing
+ * to update and could swap the composer, message and all, for the error boundary.
  *
  * Pause and stop need the config only for its pace (the interrupted threshold), but they still
  * refuse on a missing SMTP setup: nothing can be running without one, and an admin looking at a
@@ -298,9 +299,7 @@ async function runOperation(
   const configResult = readEmailConfig();
   if (!configResult.ok) return failed(configResult.error);
 
-  const result = await operation(campaignId, configResult.config, after);
-  if (result.ok) refresh();
-  return result;
+  return operation(campaignId, configResult.config, after);
 }
 
 /** Re-sends to every row not yet delivered on a campaign that is no longer running. */
@@ -388,9 +387,9 @@ export async function getCampaignProgress(
 /**
  * The same counters for every run a list view currently shows as sending, in one round trip.
  *
- * The history table and the composer's recent-sends strip both render server-fetched rows that go
- * stale the moment a background run advances; polling this and merging the result is what keeps
- * their delivered counts moving without re-running the page's whole query every few seconds.
+ * The history table and the campaign page render server-fetched rows that go stale the moment a
+ * background run advances; polling this and merging the result is what keeps their delivered
+ * counts moving without re-running the page's whole query every few seconds.
  * Campaigns that vanished (deleted between renders) are simply absent from the result, which
  * leaves the caller's server-rendered row in place rather than blanking it.
  */

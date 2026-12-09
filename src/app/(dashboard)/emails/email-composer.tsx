@@ -12,7 +12,6 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -104,7 +103,6 @@ export function EmailComposer({
   initialRecipients,
   year,
 }: EmailComposerProps) {
-  const router = useRouter();
   const canWrite = useCan("emails:send");
 
   /**
@@ -183,13 +181,11 @@ export function EmailComposer({
         // from the loop for one - without it the tab polls every 1.5s until it is closed.
         if (result.data.interrupted) {
           toast.error("Sending stopped before it finished. Open the campaign to see who was reached.");
-          router.refresh();
           return;
         }
 
         if (result.data.status === "paused") {
           toast.info("Campaign paused. Resume continues with the recipients not reached yet.");
-          router.refresh();
           return;
         }
 
@@ -199,7 +195,6 @@ export function EmailComposer({
               result.data.total,
             )} sent`,
           );
-          router.refresh();
           return;
         }
 
@@ -218,13 +213,11 @@ export function EmailComposer({
             )} sent, ${formatNumber(result.data.failed_count)} failed`,
           );
         }
-        // Brings the recent-sends list on this page up to date without losing what is typed.
-        router.refresh();
       };
 
       pollTimer.current = setTimeout(() => void tick(), POLL_INTERVAL_MS);
     },
-    [router],
+    [],
   );
 
   const onSendTest = () => {
@@ -277,7 +270,6 @@ export function EmailComposer({
     const wasLive = progress !== null && isCampaignLive(progress);
     setProgress(next);
     if (isCampaignLive(next) && !wasLive) poll(next.id);
-    else if (!isCampaignLive(next)) router.refresh();
   };
 
   const onRetry = async (): Promise<boolean> => {
@@ -314,274 +306,264 @@ export function EmailComposer({
       )}
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
-        <div className="flex flex-col gap-4">
+        {/* Two rows on wide screens: what is written beside how it renders, then who gets it beside
+            the button that sends it. On one column the preview still comes before the send button. */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Message</CardTitle>
+            <CardDescription>
+              The layout adds the greeting, the sign-off, and the footer around this.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {/* No <form> element: nothing here submits on Enter, and sending runs through a
+                confirmation dialog rather than a submit button. */}
+            <FieldGroup>
+              <Field data-invalid={!!errors.subject}>
+                <FieldLabel htmlFor="campaign-subject">Subject</FieldLabel>
+                <Input
+                  id="campaign-subject"
+                  placeholder="What's new in Power Interview AI"
+                  autoComplete="off"
+                  aria-invalid={!!errors.subject}
+                  {...subjectField}
+                  onChange={(event) => {
+                    void subjectField.onChange(event);
+                    previewRef.current?.update({ subject: event.currentTarget.value });
+                  }}
+                />
+                <FieldDescription>
+                  Also rendered as the heading at the top of the email.
+                </FieldDescription>
+                <FieldError errors={[errors.subject]} />
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="campaign-template">Style</FieldLabel>
+                <Controller
+                  control={control}
+                  name="template"
+                  render={({ field }) => (
+                    <>
+                      <Select value={field.value} onValueChange={field.onChange}>
+                        <SelectTrigger id="campaign-template" className="w-full">
+                          {/* Without a formatter children function the closed trigger renders
+                              blank for anything not in a statically-known items array. */}
+                          <SelectValue>
+                            {(value: string) => (
+                              <TemplateOption template={value as EmailTemplate} />
+                            )}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {EMAIL_TEMPLATES.map((option) => (
+                            <SelectItem key={option} value={option}>
+                              <TemplateOption template={option} />
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FieldDescription>{EMAIL_TEMPLATE_HINTS[field.value]}</FieldDescription>
+                    </>
+                  )}
+                />
+              </Field>
+
+              <Field data-invalid={!!errors.body}>
+                <div className="flex items-center justify-between gap-2">
+                  <FieldLabel htmlFor="campaign-body">Body (HTML)</FieldLabel>
+                  {/* Offered rather than pre-filled: a body that starts as placeholder copy is a
+                      body that can be sent as placeholder copy. */}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isRunning}
+                    onClick={() => {
+                      setValue("body", STARTER_EMAIL_BODY, {
+                        shouldValidate: true,
+                        shouldDirty: true,
+                      });
+                      // `setValue` bypasses the textarea's onChange, so both readers of the body
+                      // have to be told separately or they keep showing what this just replaced.
+                      previewRef.current?.update({ body: STARTER_EMAIL_BODY });
+                      editorRef.current?.sync();
+                    }}
+                  >
+                    <FileCode2 data-icon="inline-start" />
+                    Insert starter layout
+                  </Button>
+                </div>
+                <HtmlEditor
+                  id="campaign-body"
+                  ref={editorRef}
+                  rows={16}
+                  placeholder="<p>Something worth telling everyone.</p>"
+                  invalid={!!errors.body}
+                  aria-invalid={!!errors.body}
+                  {...bodyRest}
+                  inputRef={bodyInputRef}
+                  onChange={(event) => {
+                    void bodyField.onChange(event);
+                    previewRef.current?.update({ body: event.currentTarget.value });
+                  }}
+                />
+                <FieldDescription>
+                  Inline styles only, absolute URLs, no greeting and no sign-off - the layout
+                  renders both. Email clients drop{" "}
+                  <code className="font-mono">&lt;style&gt;</code> blocks and cannot lay out
+                  flexbox.
+                </FieldDescription>
+                <FieldError errors={[errors.body]} />
+              </Field>
+            </FieldGroup>
+          </CardContent>
+        </Card>
+
+        <PreviewPane
+          ref={previewRef}
+          control={control}
+          appName={setup.appName}
+          fromName={setup.fromName}
+          fromAddress={setup.fromAddress}
+          year={year}
+        />
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Recipients</CardTitle>
+            <CardDescription>
+              Only active users with an email address can be reached.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Tabs
+              value={audience}
+              onValueChange={(value) => {
+                const next = value as EmailAudience;
+                setAudience(next);
+                // A single-recipient audience cannot inherit a multi-select, and carrying a
+                // stale pick into "all" would misreport the count.
+                setSelected((current) => (next === "selected" ? current : current.slice(0, 1)));
+              }}
+            >
+              <TabsList className="w-full">
+                {AUDIENCES.map((option) => (
+                  <TabsTrigger key={option} value={option} disabled={isRunning}>
+                    {EMAIL_AUDIENCE_LABELS[option]}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+
+              <TabsContent value="one" className="pt-4">
+                <RecipientPicker
+                  audience="one"
+                  initialOptions={initialRecipients}
+                  selected={selected}
+                  onSelectedChange={setSelected}
+                  disabled={isRunning}
+                />
+              </TabsContent>
+
+              <TabsContent value="selected" className="pt-4">
+                <RecipientPicker
+                  audience="selected"
+                  initialOptions={initialRecipients}
+                  selected={selected}
+                  onSelectedChange={setSelected}
+                  disabled={isRunning}
+                />
+              </TabsContent>
+
+              <TabsContent value="all" className="pt-4">
+                <div className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4">
+                  <Users className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                  <div className="flex flex-col gap-1">
+                    <p className="text-sm font-medium">
+                      {formatNumber(mailableCount)} active{" "}
+                      {mailableCount === 1 ? "user" : "users"} will receive this
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      Resolved when you press send, not now, so anyone who signs up in the
+                      meantime is included. Duplicate addresses are collapsed to one message.
+                    </p>
+                  </div>
+                </div>
+              </TabsContent>
+            </Tabs>
+          </CardContent>
+        </Card>
+
+        {progress ? (
+          <CampaignProgressCard
+            progress={progress}
+            onRetry={onRetry}
+            onControl={onControl}
+            onDismiss={() => setProgress(null)}
+          />
+        ) : (
           <Card>
             <CardHeader>
-              <CardTitle>Message</CardTitle>
+              <CardTitle>Send</CardTitle>
               <CardDescription>
-                The layout adds the greeting, the sign-off, and the footer around this.
+                {recipientCount === 0 ? (
+                  "Pick who gets it under Recipients."
+                ) : (
+                  <>
+                    Goes to{" "}
+                    <span className="font-medium text-foreground">
+                      {formatNumber(recipientCount)}{" "}
+                      {recipientCount === 1 ? "recipient" : "recipients"}
+                    </span>{" "}
+                    ({EMAIL_AUDIENCE_LABELS[audience].toLowerCase()}).
+                  </>
+                )}
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {/* No <form> element: nothing here submits on Enter, and sending runs through a
-                  confirmation dialog rather than a submit button. */}
               <FieldGroup>
-                <Field data-invalid={!!errors.subject}>
-                  <FieldLabel htmlFor="campaign-subject">Subject</FieldLabel>
-                  <Input
-                    id="campaign-subject"
-                    placeholder="What's new in Power Interview AI"
-                    autoComplete="off"
-                    aria-invalid={!!errors.subject}
-                    {...subjectField}
-                    onChange={(event) => {
-                      void subjectField.onChange(event);
-                      previewRef.current?.update({ subject: event.currentTarget.value });
-                    }}
-                  />
-                  <FieldDescription>
-                    Also rendered as the heading at the top of the email.
-                  </FieldDescription>
-                  <FieldError errors={[errors.subject]} />
-                </Field>
+                <Button
+                  size="lg"
+                  className="w-full"
+                  disabled={!canSend || recipientCount === 0 || isStarting}
+                  onClick={onRequestSend}
+                >
+                  <Send data-icon="inline-start" />
+                  {recipientCount === 0
+                    ? "Send campaign"
+                    : `Send to ${formatNumber(recipientCount)} ${
+                        recipientCount === 1 ? "recipient" : "recipients"
+                      }`}
+                </Button>
 
-                <Field>
-                  <FieldLabel htmlFor="campaign-template">Style</FieldLabel>
-                  <Controller
-                    control={control}
-                    name="template"
-                    render={({ field }) => (
-                      <>
-                        <Select value={field.value} onValueChange={field.onChange}>
-                          <SelectTrigger id="campaign-template" className="w-full">
-                            {/* Without a formatter children function the closed trigger renders
-                                blank for anything not in a statically-known items array. */}
-                            <SelectValue>
-                              {(value: string) => (
-                                <TemplateOption template={value as EmailTemplate} />
-                              )}
-                            </SelectValue>
-                          </SelectTrigger>
-                          <SelectContent>
-                            {EMAIL_TEMPLATES.map((option) => (
-                              <SelectItem key={option} value={option}>
-                                <TemplateOption template={option} />
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FieldDescription>{EMAIL_TEMPLATE_HINTS[field.value]}</FieldDescription>
-                      </>
-                    )}
-                  />
-                </Field>
-
-                <Field data-invalid={!!errors.body}>
-                  <div className="flex items-center justify-between gap-2">
-                    <FieldLabel htmlFor="campaign-body">Body (HTML)</FieldLabel>
-                    {/* Offered rather than pre-filled: a body that starts as placeholder copy is a
-                        body that can be sent as placeholder copy. */}
+                <Field className="border-t pt-4">
+                  <FieldLabel htmlFor="campaign-test-address">Send yourself a test first</FieldLabel>
+                  <div className="flex gap-2">
+                    <Input
+                      id="campaign-test-address"
+                      type="email"
+                      placeholder="you@example.com"
+                      autoComplete="off"
+                      value={testAddress}
+                      onChange={(event) => setTestAddress(event.target.value)}
+                      disabled={!canSend}
+                    />
                     <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={isRunning}
-                      onClick={() => {
-                        setValue("body", STARTER_EMAIL_BODY, {
-                          shouldValidate: true,
-                          shouldDirty: true,
-                        });
-                        // `setValue` bypasses the textarea's onChange, so both readers of the body
-                        // have to be told separately or they keep showing what this just replaced.
-                        previewRef.current?.update({ body: STARTER_EMAIL_BODY });
-                        editorRef.current?.sync();
-                      }}
+                      variant="outline"
+                      className="shrink-0"
+                      disabled={!canSend || !testAddress || isTesting}
+                      onClick={onSendTest}
                     >
-                      <FileCode2 data-icon="inline-start" />
-                      Insert starter layout
+                      {isTesting ? "Sending..." : "Send test"}
                     </Button>
                   </div>
-                  <HtmlEditor
-                    id="campaign-body"
-                    ref={editorRef}
-                    rows={16}
-                    placeholder="<p>Something worth telling everyone.</p>"
-                    invalid={!!errors.body}
-                    aria-invalid={!!errors.body}
-                    {...bodyRest}
-                    inputRef={bodyInputRef}
-                    onChange={(event) => {
-                      void bodyField.onChange(event);
-                      previewRef.current?.update({ body: event.currentTarget.value });
-                    }}
-                  />
                   <FieldDescription>
-                    Inline styles only, absolute URLs, no greeting and no sign-off - the layout
-                    renders both. Email clients drop{" "}
-                    <code className="font-mono">&lt;style&gt;</code> blocks and cannot lay out
-                    flexbox.
+                    The preview cannot show how every mail app renders it.
                   </FieldDescription>
-                  <FieldError errors={[errors.body]} />
                 </Field>
               </FieldGroup>
             </CardContent>
           </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Recipients</CardTitle>
-              <CardDescription>
-                Only active users with an email address can be reached.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Tabs
-                value={audience}
-                onValueChange={(value) => {
-                  const next = value as EmailAudience;
-                  setAudience(next);
-                  // A single-recipient audience cannot inherit a multi-select, and carrying a
-                  // stale pick into "all" would misreport the count.
-                  setSelected((current) => (next === "selected" ? current : current.slice(0, 1)));
-                }}
-              >
-                <TabsList className="w-full">
-                  {AUDIENCES.map((option) => (
-                    <TabsTrigger key={option} value={option} disabled={isRunning}>
-                      {EMAIL_AUDIENCE_LABELS[option]}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-
-                <TabsContent value="one" className="pt-4">
-                  <RecipientPicker
-                    audience="one"
-                    initialOptions={initialRecipients}
-                    selected={selected}
-                    onSelectedChange={setSelected}
-                    disabled={isRunning}
-                  />
-                </TabsContent>
-
-                <TabsContent value="selected" className="pt-4">
-                  <RecipientPicker
-                    audience="selected"
-                    initialOptions={initialRecipients}
-                    selected={selected}
-                    onSelectedChange={setSelected}
-                    disabled={isRunning}
-                  />
-                </TabsContent>
-
-                <TabsContent value="all" className="pt-4">
-                  <div className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4">
-                    <Users className="mt-0.5 size-4 shrink-0 text-amber-600" />
-                    <div className="flex flex-col gap-1">
-                      <p className="text-sm font-medium">
-                        {formatNumber(mailableCount)} active{" "}
-                        {mailableCount === 1 ? "user" : "users"} will receive this
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        Resolved when you press send, not now, so anyone who signs up in the
-                        meantime is included. Duplicate addresses are collapsed to one message.
-                      </p>
-                    </div>
-                  </div>
-                </TabsContent>
-              </Tabs>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Send sits above the preview rather than under the form, so the button is next to the
-            thing being checked instead of a long scroll below it. On one column the preview comes
-            first, so the email is seen before the button that sends it. Not sticky: `<main>` is
-            `overflow-auto` while the window is what scrolls, so `position: sticky` never engages. */}
-        <div className="flex flex-col gap-4">
-          <div className="order-2 xl:order-1">
-            {progress ? (
-              <CampaignProgressCard
-                progress={progress}
-                onRetry={onRetry}
-                onControl={onControl}
-                onDismiss={() => setProgress(null)}
-              />
-            ) : (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Send</CardTitle>
-                  <CardDescription>
-                    {recipientCount === 0 ? (
-                      "Pick who gets it under Recipients."
-                    ) : (
-                      <>
-                        Goes to{" "}
-                        <span className="font-medium text-foreground">
-                          {formatNumber(recipientCount)}{" "}
-                          {recipientCount === 1 ? "recipient" : "recipients"}
-                        </span>{" "}
-                        ({EMAIL_AUDIENCE_LABELS[audience].toLowerCase()}).
-                      </>
-                    )}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <FieldGroup>
-                    <Button
-                      size="lg"
-                      className="w-full"
-                      disabled={!canSend || recipientCount === 0 || isStarting}
-                      onClick={onRequestSend}
-                    >
-                      <Send data-icon="inline-start" />
-                      {recipientCount === 0
-                        ? "Send campaign"
-                        : `Send to ${formatNumber(recipientCount)} ${
-                            recipientCount === 1 ? "recipient" : "recipients"
-                          }`}
-                    </Button>
-
-                    <Field className="border-t pt-4">
-                      <FieldLabel htmlFor="campaign-test-address">Send yourself a test first</FieldLabel>
-                      <div className="flex gap-2">
-                        <Input
-                          id="campaign-test-address"
-                          type="email"
-                          placeholder="you@example.com"
-                          autoComplete="off"
-                          value={testAddress}
-                          onChange={(event) => setTestAddress(event.target.value)}
-                          disabled={!canSend}
-                        />
-                        <Button
-                          variant="outline"
-                          className="shrink-0"
-                          disabled={!canSend || !testAddress || isTesting}
-                          onClick={onSendTest}
-                        >
-                          {isTesting ? "Sending..." : "Send test"}
-                        </Button>
-                      </div>
-                      <FieldDescription>
-                        The preview cannot show how every mail app renders it.
-                      </FieldDescription>
-                    </Field>
-                  </FieldGroup>
-                </CardContent>
-              </Card>
-            )}
-          </div>
-
-          <div className="order-1 xl:order-2">
-            <PreviewPane
-              ref={previewRef}
-              control={control}
-              appName={setup.appName}
-              fromName={setup.fromName}
-              fromAddress={setup.fromAddress}
-              year={year}
-            />
-          </div>
-        </div>
+        )}
       </div>
 
       <SendConfirmDialog

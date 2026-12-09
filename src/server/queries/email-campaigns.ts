@@ -16,12 +16,10 @@ import { type EmailCampaignsSearchParams, PAGE_SIZE } from "@/lib/search-params"
 import { COLLECTIONS, type Document, getCollection, toObjectId } from "@/server/db";
 import { heartbeatTimeoutMs } from "@/server/email/transport";
 import { countListTabs, summarize } from "@/server/queries/list-stats";
-import { findMany, findOne, findPage } from "@/server/repository";
+import { findOne, findPage } from "@/server/repository";
 
 /** The delivery log is the bulk of a campaign document and no list view renders it. */
 const WITHOUT_RECIPIENTS: Document = { recipients: 0 };
-
-const RECENT_CAMPAIGN_LIMIT = 5;
 
 function toRow(campaign: EmailCampaign, timeoutMs: number): EmailCampaignRow {
   return { ...campaign, interrupted: isCampaignInterrupted(campaign, timeoutMs) };
@@ -51,20 +49,6 @@ export async function listEmailCampaigns(
 
   const timeoutMs = heartbeatTimeoutMs();
   return { ...page, items: page.items.map((campaign) => toRow(campaign, timeoutMs)) };
-}
-
-/** Feeds the composer's "recent sends" strip, so the last campaign is visible while writing the next. */
-export async function listRecentEmailCampaigns(): Promise<EmailCampaignRow[]> {
-  const campaigns = await findMany({
-    collection: COLLECTIONS.emailCampaigns,
-    schema: emailCampaignSchema,
-    sort: { created_at: -1 },
-    limit: RECENT_CAMPAIGN_LIMIT,
-    projection: WITHOUT_RECIPIENTS,
-  });
-
-  const timeoutMs = heartbeatTimeoutMs();
-  return campaigns.map((campaign) => toRow(campaign, timeoutMs));
 }
 
 /**

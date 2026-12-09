@@ -281,7 +281,7 @@ Actions take `(id, input)` and validate `input` with the same zod schema the for
 
 `updateById` `$set`s the dumped object, so a nested object is **replaced wholesale, never merged**. The user edit sheet therefore always submits all three `interview_config` fields, seeded from `user.interview_config ?? EMPTY_INTERVIEW_CONFIG` so a user who has never configured an interview gets one created rather than a partial write.
 
-After a successful write an action calls `refresh()` from `next/cache`, which re-renders the current route on the server. Nothing is cached, so `revalidatePath`/`revalidateTag` would be the wrong tool.
+After a successful write an action calls `refresh()` from `next/cache`, which re-renders the current route on the server. Nothing is cached, so `revalidatePath`/`revalidateTag` would be the wrong tool. The campaign actions (start, pause, resume, stop, retry) are the exception: on `/emails` a re-render has nothing to update and a failed one would swap the composer for the error boundary, so the campaign page calls `router.refresh()` itself instead.
 
 ### Forms: key by entity id, don't reactively resync
 

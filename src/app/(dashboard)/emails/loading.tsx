@@ -9,12 +9,10 @@ export default function Loading() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
-        <div className="flex flex-col gap-4">
-          <Skeleton className="h-96 rounded-xl" />
-          <Skeleton className="h-72 rounded-xl" />
-          <Skeleton className="h-40 rounded-xl" />
-        </div>
-        <Skeleton className="h-[44rem] rounded-xl" />
+        <Skeleton className="h-[40rem] rounded-xl" />
+        <Skeleton className="h-[40rem] rounded-xl" />
+        <Skeleton className="h-72 rounded-xl" />
+        <Skeleton className="h-60 rounded-xl" />
       </div>
     </div>
   );
