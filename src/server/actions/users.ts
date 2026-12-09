@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { type ActionResult, failed, ok } from "@/lib/action-result";
 import { canonicalEmail, isCertain, normalizeEmail } from "@/lib/canonical-email";
-import { usernameProblem } from "@/lib/email-format";
+import { usernameProblem } from "@/lib/username-rules";
 import {
   type User,
   usernameChanged,

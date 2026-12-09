@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { isValidEmailFormat, usernameProblem } from "@/lib/email-format";
+import { usernameProblem } from "@/lib/username-rules";
 import { objectIdSchema, timestampsSchema } from "@/lib/schemas/common";
 import { INTERVIEW_KINDS } from "@/lib/schemas/interview";
 
@@ -110,8 +110,9 @@ export const userPatchSchema = z.object({
     .string()
     .trim()
     .toLowerCase()
-    .pipe(z.email("Enter a valid email"))
-    .refine(isValidEmailFormat, "Enter a valid email"),
+    // zod's default email pattern refuses `,;<>"`, whitespace and a second `@`, which is what keeps
+    // a stored address from naming two recipients; 254 is the SMTP limit the backend also applies.
+    .pipe(z.email("Enter a valid email").max(254, "Enter a valid email")),
   status: userStatusSchema,
   // These three are optional, and left out unless the admin changed them: backend moves each on
   // its own (a payment or the free time running out promotes a trial user; the meter spends free
