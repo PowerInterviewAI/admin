@@ -24,6 +24,8 @@ import bcrypt from "bcryptjs";
 import { MongoClient, ObjectId } from "mongodb";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+// Plain JS, so it cannot import `src/lib/site.ts`; keep the two in step.
+const APP_DOMAIN = "powerinterviewai.com";
 
 // ---------------------------------------------------------------------------
 // Targets
@@ -484,8 +486,8 @@ const PAYMENT_ERRORS = [
  * replace them instead of accumulating one more admin every time.
  */
 const SEEDED_ADMINS = [
-  { username: "Priya Raghunathan", email: "priya@powerinterviewai.com" },
-  { username: "Tom Beckett", email: "tom@powerinterviewai.com" },
+  { username: "Priya Raghunathan", email: `priya@${APP_DOMAIN}` },
+  { username: "Tom Beckett", email: `tom@${APP_DOMAIN}` },
 ];
 
 const SEND_ERRORS = [
@@ -1195,7 +1197,7 @@ async function main() {
 
   // -- email campaigns -----------------------------------------------------
 
-  const FROM_EMAIL = "noreply@marketing.powerinterviewai.com";
+  const FROM_EMAIL = `noreply@marketing.${APP_DOMAIN}`;
   const FROM_NAME = "Power Interview AI Team";
   const greeting = (username) => username.charAt(0).toUpperCase() + username.slice(1).toLowerCase();
 

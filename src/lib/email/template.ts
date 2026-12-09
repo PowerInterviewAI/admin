@@ -12,6 +12,7 @@
  */
 
 import { normalizeEmailBody } from "@/lib/email/body";
+import { SITE_URL, SUPPORT_EMAIL } from "@/lib/site";
 import type { EmailTemplate } from "@/lib/schemas/email";
 
 /** Paints the card's 3px top border. One value per severity template, matching the `accent` block. */
@@ -151,9 +152,9 @@ export function renderEmailHtml({
                             </p>
 
                             <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.5; color: #59636e;">
-                                <a href="https://powerinterviewai.com"
+                                <a href="${SITE_URL}"
                                     style="color: #0969da; text-decoration: none;">Website</a> &middot;
-                                <a href="mailto:support@powerinterviewai.com"
+                                <a href="mailto:${SUPPORT_EMAIL}"
                                     style="color: #0969da; text-decoration: none;">Support</a> &middot;
                                 <a href="https://github.com/PowerInterviewAI/client-app"
                                     style="color: #0969da; text-decoration: none;">GitHub</a> &middot;
@@ -208,7 +209,7 @@ export const STARTER_EMAIL_BODY = `<p style="margin: 0 0 16px 0;">
 </p>
 
 <p style="margin: 0;">
-  <a href="https://powerinterviewai.com"
+  <a href="${SITE_URL}"
      style="display: inline-block; background-color: #0969da; color: #ffffff; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: 600;">
     Open Power Interview AI
   </a>

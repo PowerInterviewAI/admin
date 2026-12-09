@@ -1,6 +1,7 @@
 import "server-only";
 
 import { campaignHeartbeatTimeoutMs } from "@/lib/schemas/email";
+import { MARKETING_FROM_ADDRESS, SUPPORT_EMAIL } from "@/lib/site";
 
 /**
  * Resend settings, read from the environment at call time rather than module scope so editing
@@ -25,12 +26,10 @@ export interface EmailConfig {
 }
 
 const DEFAULT_API_URL = "https://api.resend.com";
-// Marketing mail goes out from its own subdomain, so its sending reputation (complaints,
-// unsubscribes) stays apart from the backend's transactional mail on powerinterviewai.com.
-const DEFAULT_FROM_ADDRESS = "noreply@marketing.powerinterviewai.com";
+const DEFAULT_FROM_ADDRESS = MARKETING_FROM_ADDRESS;
 const DEFAULT_FROM_NAME = "Power Interview AI Team";
 // Every email the product sends, backend or campaign, takes replies at the support inbox.
-const DEFAULT_REPLY_TO = "support@powerinterviewai.com";
+const DEFAULT_REPLY_TO = SUPPORT_EMAIL;
 const DEFAULT_APP_NAME = "Power Interview AI";
 const DEFAULT_DELAY_MS = 1000;
 
