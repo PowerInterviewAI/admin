@@ -504,6 +504,48 @@ async function main() {
   check("a later run's replays deliver nothing", stallEmails.map((e) => delivered.get(e) ?? 0), [1, 1, 1]);
   check("and add no second log row", (await logRows(stallId)).length, 3);
 
+  // An earlier run's send went out as another sender, its answer was lost and it was logged
+  // failed; the envelope changed before the Retry, so Resend answers the changed-body 409. The
+  // recipient got the earlier email, and the log row says so rather than naming today's sender.
+  const replayRun = newRunId();
+  const replayId = await insertCampaign([{ email: "earlier@t.test" }], { run_id: replayRun });
+  succeededKeys.set(`campaign/${replayId}/0`, JSON.stringify({ earlier: true }));
+  await getDb().collection("email_logs").insertOne({
+    from_email: "earlier-sender@example.test",
+    from_name: "Earlier",
+    to_email: "earlier@t.test",
+    to_name: "earlier",
+    subject: "Selftest",
+    email_type: "info",
+    content: "<p>earlier</p>",
+    content_length: 14,
+    content_truncated: false,
+    status: "failed",
+    error: "Resend did not answer in time",
+    source: "campaign",
+    campaign_id: toObjectId(replayId),
+    created_at: currentTimestampMs() - 60_000,
+    updated_at: currentTimestampMs() - 60_000,
+  });
+  startCampaign({
+    campaignId: replayId,
+    message: { subject: "Selftest", body: "<p>hi</p>", template: "info" },
+    targets: [{ index: 0, email: "earlier@t.test", name: "earlier" }],
+    config,
+    initialSent: 0,
+    initialFailed: 0,
+    runId: replayRun,
+    attemptTimeoutMs: 1000,
+  });
+  check("a changed-body replay counts as sent", rowsOf(await waitDone(replayId)), ["earlier:sent:1"]);
+  const replayRows = (await waitForLogRows(replayId, 2).then(() =>
+    getDb().collection("email_logs").find({ campaign_id: toObjectId(replayId) }).sort({ created_at: 1 }).toArray()
+  )).map((row) => [row.status, row.from_email, row.content]);
+  check("and its log row names the sender and content that went out", replayRows, [
+    ["failed", "earlier-sender@example.test", "<p>earlier</p>"],
+    ["sent", "earlier-sender@example.test", "<p>earlier</p>"],
+  ]);
+
   console.log("\n== 11. error classification and key checks ==");
   check(
     "transient: no answer, rate limit, 5xx, idempotent request in progress",

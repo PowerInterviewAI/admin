@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { EmailCampaignControl, EmailMessage } from "@/lib/schemas/email";
 import { renderEmailHtml } from "@/lib/email/template";
 import { COLLECTIONS, type Document, currentTimestampMs, getCollection, toObjectId } from "@/server/db";
-import { hasSentCampaignEmail, recordEmail } from "@/server/email/email-log";
+import { hasSentCampaignEmail, recordEmail, recordReplayFromEarlier } from "@/server/email/email-log";
 import {
   type EmailConfig,
   EmailSendError,
@@ -255,11 +255,16 @@ async function runCampaign({
         // A replay delivered nothing. When an earlier run already logged this recipient as sent
         // (it was superseded after the send), a second row would count one email twice. A replay
         // with no such row (a lost answer earlier in this run) is the only record, so it is kept.
+        // A changed-body replay delivered an earlier attempt, sent before the envelope or content
+        // changed: its row copies that attempt's, so the log does not claim today's sender.
         if (outcome.ok && outcome.replayed) {
+          const replayed = outcome.replayed;
           logWrites.push(
-            hasSentCampaignEmail(campaignId, target.email).then((logged) =>
-              logged ? undefined : recordSent(),
-            ),
+            hasSentCampaignEmail(campaignId, target.email).then(async (logged) => {
+              if (logged) return;
+              if (replayed === "changed" && (await recordReplayFromEarlier(campaignId, target.email))) return;
+              await recordSent();
+            }),
           );
           return;
         }
@@ -315,7 +320,7 @@ async function runCampaign({
 }
 
 type SendOutcome =
-  | { ok: true; attempts: number; replayed: boolean }
+  | { ok: true; attempts: number; replayed: SendResult["replayed"] }
   | { ok: false; attempts: number; error: unknown };
 
 /**

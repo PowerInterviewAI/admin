@@ -214,12 +214,14 @@ export interface SendEmailArgs {
 }
 
 /**
- * `replayed` is true when Resend answered from an earlier success under the same idempotency key
- * (its `idempotent-replayed` header, or the changed-body 409 in `sendEmail`): nothing was delivered by this
- * call, because the recipient already had the email.
+ * `replayed` is set when Resend answered from an earlier success under the same idempotency key:
+ * nothing was delivered by this call, because the recipient already had the email. `"same"` is its
+ * `idempotent-replayed` header (the earlier request had this body); `"changed"` is the 409 for a
+ * body that differs from the one it accepted, so what the recipient got is the earlier attempt's
+ * envelope and content, not this call's.
  */
 export interface SendResult {
-  replayed: boolean;
+  replayed: false | "same" | "changed";
 }
 
 /**
@@ -266,13 +268,13 @@ export async function sendEmail({
     // the same key went out and the body has changed since (the sender or app name, the template,
     // the footer's year). The recipient already has the email; sending again would duplicate it.
     if (idempotencyKey && error.status === 409 && error.code === "invalid_idempotent_request") {
-      return { replayed: true };
+      return { replayed: "changed" };
     }
     throw error;
   }
   // Drained so the connection goes back to the pool; the email id is not used.
   await response.text().catch(() => "");
-  return { replayed: response.headers.get("idempotent-replayed") === "true" };
+  return { replayed: response.headers.get("idempotent-replayed") === "true" ? "same" : false };
 }
 
 /**

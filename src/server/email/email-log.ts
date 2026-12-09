@@ -49,6 +49,31 @@ export function recordEmail(entry: EmailLogEntry): Promise<void> {
 }
 
 /**
+ * Logs a changed-body replay as sent with what was actually delivered: the envelope and content of
+ * this recipient's latest earlier row in the campaign (the attempt Resend accepted under the key,
+ * whose answer was lost). Resolves false, writing nothing, when there is no earlier row (the run
+ * died before writing one); the caller then logs it as it would any send. Never rejects.
+ */
+export async function recordReplayFromEarlier(campaignId: string, toEmail: string): Promise<boolean> {
+  try {
+    const collection = getCollection(COLLECTIONS.emailLogs);
+    const earlier = await collection.findOne(
+      { campaign_id: toObjectId(campaignId), to_email: toEmail },
+      { sort: { created_at: -1 } },
+    );
+    if (!earlier) return false;
+    const now = currentTimestampMs();
+    const { _id, ...copy } = earlier;
+    void _id;
+    await collection.insertOne({ ...copy, status: "sent", error: null, created_at: now, updated_at: now });
+    return true;
+  } catch (error) {
+    console.error(`Could not record the replayed email to ${toEmail} in the email log`, error);
+    return false;
+  }
+}
+
+/**
  * Whether this campaign already has a `sent` row for the address. Never rejects: on a read error it
  * answers false, so the row is written (a duplicate row is better than a missing one).
  */
