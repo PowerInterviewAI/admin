@@ -59,6 +59,41 @@ const DOMAIN_FAMILIES: Record<string, string> = {
   "yandex.ua": "yandex.com",
 };
 
+// What UTS #46 drops from a domain beyond NFKC (the soft hyphen, zero-width space, word joiners,
+// variation selectors and the rest of its ignored set), and the two ideographic full stops it reads
+// as a dot (the fullwidth one is NFKC's). Derived from the backend's `idna.uts46_remap`.
+const UTS46_IGNORED =
+  /[­͏ᅟᅠ឴឵᠋-᠏​⁠-⁤⁪-⁯ㅤ︀-️﻿ﾠ\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0100}-\u{E01EF}]/gu;
+const UTS46_DOTS = /[。｡]/g;
+const ASCII = /^[\x00-\x7F]*$/;
+
+/**
+ * Mirrors `normalize_email` in the backend: NFKC-folded, trimmed and lowercased, with the domain
+ * mapped the way UTS #46 does before mail is routed, so `a@gmail。com` (an ideographic full stop) is
+ * `a@gmail.com` here as it is there. Stored documents can hold such spellings until the backend's
+ * canonical pass rewrites them, and the inbox checks judge stored documents.
+ *
+ * Only the mappings that end in ASCII are ported. UTS #46 also maps a few hundred non-ASCII
+ * characters NFKC leaves alone; an address this leaves non-ASCII is one `isCertain` reports this
+ * mirror may disagree on, and the callers then trust the backend's stored value instead.
+ */
+export function normalizeEmail(email: string): string {
+  const folded = email.normalize("NFKC").trim().toLowerCase();
+  const at = folded.lastIndexOf("@");
+  if (at < 0) return folded;
+  const domain = folded.slice(at + 1).replace(UTS46_IGNORED, "").replace(UTS46_DOTS, ".");
+  return `${folded.slice(0, at)}@${domain}`;
+}
+
+/**
+ * Whether this mirror is sure to agree with the backend on the address: true for anything that
+ * normalizes to ASCII. A stored non-ASCII address may fold differently there, so a check that
+ * would rewrite or ignore another account on its strength must fail closed instead.
+ */
+export function isCertain(email: string): boolean {
+  return ASCII.test(normalizeEmail(email));
+}
+
 /**
  * The mailbox an address delivers to, stored as `users.email_canonical`. The backend matches
  * signups against it so a plus-tag or a Gmail dot cannot open a second account (and a second free
@@ -69,7 +104,7 @@ const DOMAIN_FAMILIES: Record<string, string> = {
  * root dot are dropped, since mail to those still reaches the bare address.
  */
 export function canonicalEmail(email: string): string {
-  const lowered = email.trim().toLowerCase();
+  const lowered = normalizeEmail(email);
   const at = lowered.lastIndexOf("@");
   if (at <= 0) return lowered;
   let local = lowered.slice(0, at);

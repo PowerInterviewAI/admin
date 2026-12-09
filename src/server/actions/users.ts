@@ -5,7 +5,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 
 import { type ActionResult, failed, ok } from "@/lib/action-result";
-import { canonicalEmail } from "@/lib/canonical-email";
+import { canonicalEmail, isCertain, normalizeEmail } from "@/lib/canonical-email";
 import { type User, userPasswordSchema, userPatchSchema, userSchema } from "@/lib/schemas/user";
 import { denyUnless } from "@/server/auth/guard";
 import { COLLECTIONS, getCollection, toObjectId } from "@/server/db";
@@ -113,6 +113,9 @@ async function releaseStaleClaims(canonical: string): Promise<boolean> {
         released ||= result.modifiedCount > 0;
         continue;
       }
+      // An address this mirror may fold differently from the backend is never judged stale here:
+      // rewriting a live claim would put a second account on its inbox. The backend's pass decides.
+      if (!isCertain(email)) continue;
       const current = canonicalEmail(email);
       if (current === canonical) continue;
       // Matched on the claim it was read with as well, so a holder the backend's pass suspended or
@@ -176,8 +179,11 @@ async function inboxOwner(userId: string, email: string): Promise<boolean> {
       }),
     ),
   );
-  const holders = [...byValue, ...unvalued];
-  return holders.some((h) => typeof h.email === "string" && canonicalEmail(h.email) === canonical);
+  // A holder the backend gave this value whose address this mirror cannot judge counts as an owner.
+  const owns = (h: { email?: unknown }, byStoredValue: boolean) =>
+    typeof h.email === "string" &&
+    (canonicalEmail(h.email) === canonical || (byStoredValue && !isCertain(h.email)));
+  return byValue.some((h) => owns(h, true)) || unvalued.some((h) => owns(h, false));
 }
 
 const SAME_INBOX = "That address reaches the same inbox as another user's account";
@@ -195,7 +201,7 @@ const CASE_VARIANT_LIMIT = 10;
  * the backend signs in case-blind and would then find the wrong account for one of the two.
  */
 async function caseVariantOwner(userId: string, email: string): Promise<boolean> {
-  const lowered = email.toLowerCase();
+  const lowered = normalizeEmail(email);
   const candidates = await findMany({
     collection: COLLECTIONS.users,
     schema: holderSchema,
@@ -206,7 +212,11 @@ async function caseVariantOwner(userId: string, email: string): Promise<boolean>
     collation: EMAIL_CASE_INSENSITIVE,
   });
   // Strength 2 also equates `ss` with the German sharp s; only a case-only match is a twin.
-  return candidates.some((c) => typeof c.email === "string" && c.email.toLowerCase() === lowered);
+  // Compared as the backend's `case_variant` does, through `normalize_email`; a candidate this mirror
+  // cannot normalize with certainty counts, since the collation already called it the same address.
+  return candidates.some(
+    (c) => typeof c.email === "string" && (normalizeEmail(c.email) === lowered || !isCertain(c.email)),
+  );
 }
 
 /**
