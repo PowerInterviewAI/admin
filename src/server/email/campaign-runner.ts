@@ -5,12 +5,13 @@ import { randomUUID } from "node:crypto";
 import type { EmailCampaignControl, EmailMessage } from "@/lib/schemas/email";
 import { renderEmailHtml } from "@/lib/email/template";
 import { COLLECTIONS, type Document, currentTimestampMs, getCollection, toObjectId } from "@/server/db";
-import { recordEmail } from "@/server/email/email-log";
+import { hasSentCampaignEmail, recordEmail, recordReplayFromEarlier } from "@/server/email/email-log";
 import {
   type EmailConfig,
-  describeSmtpError,
-  isTransientSmtpError,
-  resetTransporter,
+  EmailSendError,
+  type SendResult,
+  describeSendError,
+  isTransientSendError,
   sendEmail,
 } from "@/server/email/transport";
 
@@ -47,9 +48,9 @@ export const SEND_MAX_ATTEMPTS = 3;
 const RETRY_BACKOFF_MS = [2_000, 8_000] as const;
 
 /**
- * Hard ceiling on one send attempt. nodemailer's connection, greeting and socket timeouts are each
- * 30s and apply in sequence, so a stalled attempt could otherwise outlast the 60s heartbeat
- * threshold on its own. The worst gap between two heartbeats is this plus the longest backoff.
+ * Hard ceiling on one send attempt, enforced by aborting the request. The transport's own 30s
+ * request timeout normally fires first; this is what keeps the worst gap between two heartbeats
+ * (this plus the longest backoff) under the 60s threshold whatever the transport does.
  */
 export const SEND_ATTEMPT_TIMEOUT_MS = 40_000;
 
@@ -99,7 +100,7 @@ export function newRunId(): string {
 
 /**
  * Thrown when the document no longer carries this run's id. A retry only claims a campaign whose
- * heartbeat looked stale, and a run stuck in one long SMTP call looks exactly like that while still
+ * heartbeat looked stale, and a run stuck in one long send call looks exactly like that while still
  * being alive - without this it would wake up and keep sending, mailing the rows the retry is also
  * walking and overwriting its counters.
  */
@@ -127,7 +128,7 @@ export function startCampaign({ schedule = detach, ...args }: RunCampaignArgs): 
           return;
         }
         console.error(`Campaign ${args.campaignId} stopped unexpectedly`, error);
-        await finish(args.campaignId, args.runId, "failed", describeSmtpError(error));
+        await finish(args.campaignId, args.runId, "failed", describeSendError(error));
       })
       .finally(() => settleLogWrites(logWrites)),
   );
@@ -225,16 +226,20 @@ async function runCampaign({
         body: message.body,
         template: message.template,
         year,
+        supportEmail: config.replyTo,
       });
 
       const outcome = await sendWithRetry(
-        () =>
+        (signal) =>
           sendEmail({
             config,
             toEmail: target.email,
-            toName: target.name,
             subject: message.subject,
             html,
+            // One key per campaign row, the same across attempts, runs and Retry: a send whose
+            // answer was lost (a timeout after Resend accepted it) is replayed, not sent twice.
+            idempotencyKey: `campaign/${campaignId}/${index}`,
+            signal,
           }),
         checkIn,
         attemptTimeoutMs,
@@ -247,7 +252,26 @@ async function runCampaign({
       // already show on the campaign's delivery row. Not awaited: the run's 300s budget is for
       // sending, and `startCampaign` settles every collected write before the work ends.
       const logOutcome = () => {
-        const logWrite = recordEmail({
+        // A replay delivered nothing. When an earlier run already logged this recipient as sent
+        // (it was superseded after the send), a second row would count one email twice. A replay
+        // with no such row (a lost answer earlier in this run) is the only record, so it is kept.
+        // A changed-body replay delivered an earlier attempt, sent before the envelope or content
+        // changed: its row copies that attempt's, so the log does not claim today's sender.
+        if (outcome.ok && outcome.replayed) {
+          const replayed = outcome.replayed;
+          logWrites.push(
+            hasSentCampaignEmail(campaignId, target.email).then(async (logged) => {
+              if (logged) return;
+              if (replayed === "changed" && (await recordReplayFromEarlier(campaignId, target.email))) return;
+              await recordSent();
+            }),
+          );
+          return;
+        }
+        logWrites.push(recordSent());
+      };
+      const recordSent = () =>
+        recordEmail({
           config,
           toEmail: target.email,
           toName: target.name,
@@ -258,8 +282,6 @@ async function runCampaign({
           error: outcome.ok ? null : (outcome.error ?? new Error("The send failed")),
           campaignId,
         });
-        logWrites.push(logWrite);
-      };
 
       if (outcome.ok) {
         sent += 1;
@@ -280,7 +302,7 @@ async function runCampaign({
 
         const update: Document = {
           [`recipients.${index}.status`]: "failed",
-          [`recipients.${index}.error`]: describeSmtpError(outcome.error),
+          [`recipients.${index}.error`]: describeSendError(outcome.error),
           [`recipients.${index}.attempts`]: outcome.attempts,
           failed_count: failed,
           updated_at: currentTimestampMs(),
@@ -297,21 +319,23 @@ async function runCampaign({
   }
 }
 
-type SendOutcome = { ok: true; attempts: number } | { ok: false; attempts: number; error: unknown };
+type SendOutcome =
+  | { ok: true; attempts: number; replayed: SendResult["replayed"] }
+  | { ok: false; attempts: number; error: unknown };
 
 /**
- * Retries only what `isTransientSmtpError` says could succeed on a second try. A 5xx rejection or
- * a bad credential is recorded on the first attempt: repeating it would only slow the run down and
+ * Retries only what `isTransientSendError` says could succeed on a second try. A validation error
+ * or a bad key is recorded on the first attempt: repeating it would only slow the run down and
  * hit the provider with the same refused message.
  *
  * `heartbeat` runs before every attempt, the first included, and doubles as the ownership check.
  * Checking only when a result is written would let a superseded run send its next recipient first -
  * a recipient the retry that superseded it is about to send to as well. It also keeps the heartbeat
- * fresh across backoffs and up to three 30s socket timeouts, which would otherwise outlast the
+ * fresh across backoffs and up to three request timeouts, which would otherwise outlast the
  * interrupted threshold and make a healthy run look dead.
  */
 async function sendWithRetry(
-  send: () => Promise<void>,
+  send: (signal: AbortSignal) => Promise<SendResult>,
   heartbeat: () => Promise<unknown>,
   timeoutMs: number,
 ): Promise<SendOutcome> {
@@ -327,10 +351,10 @@ async function sendWithRetry(
       }
     });
     try {
-      await withTimeout(send(), timeoutMs);
-      return { ok: true, attempts: attempt };
+      const { replayed } = await withTimeout(send, timeoutMs);
+      return { ok: true, attempts: attempt, replayed };
     } catch (error) {
-      if (attempt >= SEND_MAX_ATTEMPTS || !isTransientSmtpError(error)) {
+      if (attempt >= SEND_MAX_ATTEMPTS || !isTransientSendError(error)) {
         return { ok: false, attempts: attempt, error };
       }
     }
@@ -338,20 +362,25 @@ async function sendWithRetry(
 }
 
 /**
- * Rejects with an `ETIMEDOUT`-coded error, which `isTransientSmtpError` retries and
- * `describeSmtpError` words as a timeout. The cached transporter is dropped too: its one pooled
- * connection is the stuck one, and the next attempt would otherwise queue behind it.
+ * Aborts the attempt after `timeoutMs`. The abort ends the request itself rather than leaving it
+ * running behind a rejected race, and it reads as a timeout, which `isTransientSendError` retries
+ * (the idempotency key makes that safe) and `describeSendError` words as such. Raced as well, so
+ * a send that ignored the signal still cannot hold the run.
  */
-async function withTimeout(sending: Promise<void>, timeoutMs: number): Promise<void> {
+async function withTimeout(
+  send: (signal: AbortSignal) => Promise<SendResult>,
+  timeoutMs: number,
+): Promise<SendResult> {
+  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      resetTransporter();
-      reject(Object.assign(new Error(`SMTP send timed out after ${timeoutMs}ms`), { code: "ETIMEDOUT" }));
+      controller.abort();
+      reject(new EmailSendError(`The send timed out after ${timeoutMs}ms`, null, "timeout"));
     }, timeoutMs);
   });
   try {
-    await Promise.race([sending, timeout]);
+    return await Promise.race([send(controller.signal), timeout]);
   } finally {
     clearTimeout(timer);
   }

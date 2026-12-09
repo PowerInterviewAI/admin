@@ -30,7 +30,7 @@ import { type CampaignScheduler, newRunId, startCampaign } from "@/server/email/
 import { recordEmail } from "@/server/email/email-log";
 import {
   type EmailConfig,
-  describeSmtpError,
+  describeSendError,
   heartbeatTimeoutMs,
   readEmailConfig,
   sendEmail,
@@ -89,6 +89,7 @@ export async function sendTestEmail(input: unknown): Promise<ActionResult> {
       body,
       template,
       year: new Date().getFullYear(),
+      supportEmail: config.replyTo,
     });
   } catch (renderError) {
     // Nothing left, so there is nothing to log; the admin still gets a message, not a digest.
@@ -98,7 +99,7 @@ export async function sendTestEmail(input: unknown): Promise<ActionResult> {
 
   let error: unknown = null;
   try {
-    await sendEmail({ config, toEmail: to, toName: name, subject, html });
+    await sendEmail({ config, toEmail: to, subject, html });
   } catch (sendError) {
     error = sendError ?? new Error("The send failed");
   }
@@ -118,7 +119,7 @@ export async function sendTestEmail(input: unknown): Promise<ActionResult> {
   });
   after(() => logWrite);
 
-  return error === null ? ok : failed(describeSmtpError(error));
+  return error === null ? ok : failed(describeSendError(error));
 }
 
 async function resolveRecipients(
@@ -184,7 +185,7 @@ export async function startEmailCampaign(
   try {
     await verifyTransport(config);
   } catch (error) {
-    return failed(describeSmtpError(error));
+    return failed(describeSendError(error));
   }
 
   const runId = newRunId();
@@ -248,6 +249,7 @@ async function createCampaign(
       failed_count: 0,
       from_email: config.fromAddress,
       from_name: config.fromName,
+      reply_to: config.replyTo,
       finished_at: null,
       error: null,
       recipients: recipients.map((recipient) => ({
@@ -286,7 +288,7 @@ type CampaignOperation = (
  * to update and could swap the composer, message and all, for the error boundary.
  *
  * Pause and stop need the config only for its pace (the interrupted threshold), but they still
- * refuse on a missing SMTP setup: nothing can be running without one, and an admin looking at a
+ * refuse on a missing email setup: nothing can be running without one, and an admin looking at a
  * read-only `/emails` should not be offered half the controls.
  */
 async function runOperation(

@@ -8,10 +8,11 @@
  * of the shared layout is that marketing mail and transactional mail read as the same product.
  *
  * Deliberately isomorphic (no `server-only`): the composer's live preview and the actual send call
- * the same function, so what an admin approves is byte-for-byte what leaves the SMTP server.
+ * the same function, so what an admin approves is byte-for-byte what is handed to Resend.
  */
 
 import { normalizeEmailBody } from "@/lib/email/body";
+import { SITE_URL, SUPPORT_EMAIL } from "@/lib/site";
 import type { EmailTemplate } from "@/lib/schemas/email";
 
 /** Paints the card's 3px top border. One value per severity template, matching the `accent` block. */
@@ -46,6 +47,11 @@ export interface RenderEmailOptions {
   template: EmailTemplate;
   /** Copyright year in the footer. Passed in so a server render and a client preview agree. */
   year: number;
+  /**
+   * The footer's Support link: the send's Reply-To (`EMAIL_REPLY_TO`), so the two always agree, as
+   * they do in backend's footer. Defaults to the support inbox.
+   */
+  supportEmail?: string;
 }
 
 /** Matches Jinja's `select_autoescape(["html"])` output, including the numeric quote entities. */
@@ -71,6 +77,7 @@ export function renderEmailHtml({
   body,
   template,
   year,
+  supportEmail = SUPPORT_EMAIL,
 }: RenderEmailOptions): string {
   const accent = EMAIL_ACCENTS[template];
   // Jinja's `default()` only fires on an undefined variable, but the composer can hold an empty
@@ -83,7 +90,7 @@ export function renderEmailHtml({
   // The only rewrite this function performs, and it happens here rather than at a call site so the
   // preview and the send cannot end up with different strings. A pasted document is the one body
   // shape where the two would otherwise disagree: an HTML parser drops a nested `<html>`/`<body>`
-  // without complaint, so the frame looks right while SMTP still receives the nesting.
+  // without complaint, so the frame looks right while Resend still receives the nesting.
   const fragment = normalizeEmailBody(body);
 
   return `<!doctype html>
@@ -151,9 +158,9 @@ export function renderEmailHtml({
                             </p>
 
                             <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.5; color: #59636e;">
-                                <a href="https://powerinterviewai.com"
+                                <a href="${SITE_URL}"
                                     style="color: #0969da; text-decoration: none;">Website</a> &middot;
-                                <a href="mailto:team@vectorleappulse.xyz"
+                                <a href="mailto:${escapeHtml(supportEmail)}"
                                     style="color: #0969da; text-decoration: none;">Support</a> &middot;
                                 <a href="https://github.com/PowerInterviewAI/client-app"
                                     style="color: #0969da; text-decoration: none;">GitHub</a> &middot;
@@ -208,7 +215,7 @@ export const STARTER_EMAIL_BODY = `<p style="margin: 0 0 16px 0;">
 </p>
 
 <p style="margin: 0;">
-  <a href="https://powerinterviewai.com"
+  <a href="${SITE_URL}"
      style="display: inline-block; background-color: #0969da; color: #ffffff; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: 600;">
     Open Power Interview AI
   </a>

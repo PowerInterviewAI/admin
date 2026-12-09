@@ -24,6 +24,8 @@ import bcrypt from "bcryptjs";
 import { MongoClient, ObjectId } from "mongodb";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+// Plain JS, so it cannot import `src/lib/site.ts`; keep the two in step.
+const APP_DOMAIN = "powerinterviewai.com";
 
 // ---------------------------------------------------------------------------
 // Targets
@@ -484,14 +486,14 @@ const PAYMENT_ERRORS = [
  * replace them instead of accumulating one more admin every time.
  */
 const SEEDED_ADMINS = [
-  { username: "Priya Raghunathan", email: "priya@vectorleappulse.xyz" },
-  { username: "Tom Beckett", email: "tom@vectorleappulse.xyz" },
+  { username: "Priya Raghunathan", email: `priya@${APP_DOMAIN}` },
+  { username: "Tom Beckett", email: `tom@${APP_DOMAIN}` },
 ];
 
-const SMTP_ERRORS = [
-  "550 5.1.1 Recipient address rejected: User unknown",
-  "Connection timed out after 30000ms",
-  "421 4.7.0 Too many messages, slow down",
+const SEND_ERRORS = [
+  "Resend refused the email (422 validation_error): Invalid `to` field. The email address needs to follow the `email@example.com` format.",
+  "Resend did not respond in time.",
+  "Resend refused the email (429 rate_limit_exceeded): Too many requests. You can only make 2 requests per second.",
 ];
 
 // ---------------------------------------------------------------------------
@@ -1195,7 +1197,7 @@ async function main() {
 
   // -- email campaigns -----------------------------------------------------
 
-  const FROM_EMAIL = "noreply@vectorleappulse.xyz";
+  const FROM_EMAIL = `noreply@marketing.${APP_DOMAIN}`;
   const FROM_NAME = "Power Interview AI Team";
   const greeting = (username) => username.charAt(0).toUpperCase() + username.slice(1).toLowerCase();
 
@@ -1267,18 +1269,21 @@ async function main() {
 
     // The last campaign is a run whose process went away mid-send: still `sending`, heartbeat
     // long stale, most of its recipients never written. That is what interrupted looks like.
+    // The failed one crashed after six sends (its error below): the rest were never reached.
     const reached = spec.status === "sending"
       ? Math.floor(recipients.length * 0.42)
-      : recipients.length;
+      : spec.status === "failed"
+        ? 6
+        : recipients.length;
 
     let sent = 0;
     let failed = 0;
     for (const [index, recipient] of recipients.entries()) {
       if (index >= reached) break;
-      const bounced = spec.status === "failed" ? index >= 6 : chance(0.022);
+      const bounced = spec.status === "failed" ? false : chance(0.022);
       if (bounced) {
         recipient.status = "failed";
-        recipient.error = pick(SMTP_ERRORS);
+        recipient.error = pick(SEND_ERRORS);
         failed += 1;
       } else {
         recipient.status = "sent";
@@ -1302,10 +1307,12 @@ async function main() {
       failed_count: failed,
       from_email: FROM_EMAIL,
       from_name: FROM_NAME,
+      // Stored like a real campaign's, so the seed does not read as one from before envelopes were kept.
+      reply_to: `support@${APP_DOMAIN}`,
       finished_at: spec.status === "sending" ? null : lastTouch,
       error:
         spec.status === "failed"
-          ? "SMTP connection closed by the provider after 6 messages"
+          ? "connection 3 to 127.0.0.1:27017 closed"
           : null,
       recipients,
     };

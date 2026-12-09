@@ -21,7 +21,7 @@ It also sends mail. `/emails` replaces `../../power-interview-email`, a one-shot
 | Charts           | Recharts, via shadcn's `Chart` wrapper                         |
 | Forms            | react-hook-form + Zod                                          |
 | Password hashing | `bcryptjs`, configured to match backend's passlib output       |
-| Email delivery   | `nodemailer` over SMTP with implicit TLS (Resend)              |
+| Email delivery   | Resend HTTP API (`POST /emails`) through `fetch`               |
 | Package manager  | `pnpm`                                                         |
 
 There is no separate API process and no client-side data-fetching library. A page renders from the database on the server; a mutation is a server action that writes and then refreshes the route.

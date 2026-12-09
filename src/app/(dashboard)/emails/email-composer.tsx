@@ -106,10 +106,10 @@ export function EmailComposer({
   const canWrite = useCan("emails:send");
 
   /**
-   * Two independent reasons sending can be off - no SMTP configuration, or a read-only account -
+   * Two independent reasons sending can be off - no email configuration, or a read-only account -
    * and both disable the same three controls. Composing and previewing stay live either way: an
-   * admin without SMTP still wants to write the campaign, and a guest reading the page should see
-   * what is queued rather than a blank panel.
+   * admin without an API key still wants to write the campaign, and a guest reading the page should
+   * see what is queued rather than a blank panel.
    */
   const canSend = setup.configured && canWrite;
 
@@ -425,6 +425,7 @@ export function EmailComposer({
           appName={setup.appName}
           fromName={setup.fromName}
           fromAddress={setup.fromAddress}
+          replyTo={setup.replyTo}
           year={year}
         />
 
@@ -600,6 +601,7 @@ function PreviewPane({
   appName,
   fromName,
   fromAddress,
+  replyTo,
   year,
 }: {
   ref: React.Ref<PreviewHandle>;
@@ -607,6 +609,7 @@ function PreviewPane({
   appName: string;
   fromName: string;
   fromAddress: string;
+  replyTo: string;
   year: number;
 }) {
   const template = useWatch({ control, name: "template" });
@@ -656,8 +659,9 @@ function PreviewPane({
         body: message.body,
         template,
         year,
+        supportEmail: replyTo,
       }),
-    [appName, message.subject, message.body, template, year],
+    [appName, message.subject, message.body, template, year, replyTo],
   );
 
   // Derived from the same debounced snapshot as `html`, so scanning the body costs one pass per
@@ -670,6 +674,7 @@ function PreviewPane({
       subject={message.subject}
       fromName={fromName}
       fromAddress={fromAddress}
+      replyTo={replyTo}
       warnings={warnings}
     />
   );

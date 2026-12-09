@@ -26,7 +26,7 @@ export function formatNumber(value: number): string {
 /**
  * Rough wall-clock length of a paced send, used to warn before a bulk run. Rounded up to whole
  * minutes past a minute: "about 9 minutes" sets the right expectation, "8m 47s" implies a
- * precision that per-recipient SMTP latency does not have.
+ * precision that per-recipient send latency does not have.
  */
 export function formatDuration(ms: number): string {
   const seconds = Math.round(ms / 1000);

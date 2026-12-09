@@ -29,6 +29,7 @@ interface EmailPreviewProps {
   subject: string;
   fromName: string;
   fromAddress: string;
+  replyTo: string;
   /** What this frame renders more kindly than a real client will. See `lib/email/body.ts`. */
   warnings: EmailBodyWarning[];
 }
@@ -38,6 +39,7 @@ export function EmailPreview({
   subject,
   fromName,
   fromAddress,
+  replyTo,
   warnings,
 }: EmailPreviewProps) {
   const [viewport, setViewport] = useState<Viewport>("desktop");
@@ -77,6 +79,8 @@ export function EmailPreview({
           <dd className="truncate">
             {fromName} <span className="text-muted-foreground">&lt;{fromAddress}&gt;</span>
           </dd>
+          <dt className="text-muted-foreground">Reply-To</dt>
+          <dd className="truncate text-muted-foreground">{replyTo}</dd>
           <dt className="text-muted-foreground">To</dt>
           <dd className="truncate text-muted-foreground">
             Each recipient, addressed as {PREVIEW_RECIPIENT_NAME} here

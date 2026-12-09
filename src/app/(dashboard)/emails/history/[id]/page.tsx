@@ -31,7 +31,7 @@ export default async function CampaignPage({
 
   // The stored body is the fragment the admin wrote, not the document that was sent, so the preview
   // re-renders it through the same layout - which needs the app name its header and footer carry.
-  const { appName } = describeEmailSetup();
+  const { appName, fromName, fromAddress, replyTo } = describeEmailSetup();
 
   return (
     <div className="flex flex-col">
@@ -52,7 +52,12 @@ export default async function CampaignPage({
         autoRefresh={isCampaignLive(campaign)}
       />
 
-      <CampaignDetailView campaign={campaign} appName={appName} year={new Date().getFullYear()} />
+      <CampaignDetailView
+        campaign={campaign}
+        appName={appName}
+        current={{ fromName, fromAddress, replyTo }}
+        year={new Date().getFullYear()}
+      />
     </div>
   );
 }

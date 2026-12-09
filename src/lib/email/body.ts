@@ -1,13 +1,13 @@
 /**
  * Handling for the raw HTML an author types into a campaign body.
  *
- * The body is spliced into the shared layout unescaped and the result goes straight to SMTP, so
+ * The body is spliced into the shared layout unescaped and the result goes straight to Resend, so
  * whatever is pasted here is what a recipient's client is asked to render. Two different jobs live
  * in this file:
  *
  * - `normalizeEmailBody` rewrites the one shape that makes the preview *lie* - a complete HTML
  *   document. A browser parser silently discards a nested `<html>`/`<head>`/`<body>`, so the frame
- *   looks correct while the string handed to SMTP still carries them. It runs inside
+ *   looks correct while the string handed to Resend still carries them. It runs inside
  *   `renderEmailHtml`, which is what keeps the preview and the send byte-identical.
  * - `inspectEmailBody` reports what will render here but not in an inbox. It only describes; it
  *   never rewrites, because an email body is hand-tuned HTML and quietly "fixing" it would be a

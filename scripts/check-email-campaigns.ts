@@ -1,15 +1,17 @@
 /**
- * Drives the campaign runner and `campaign-control.ts` against a fake SMTP server and a real
+ * Drives the campaign runner and `campaign-control.ts` against a fake Resend API and a real
  * MongoDB. Covers the runner's automatic retry of transient failures (and not of permanent ones),
- * the manual retry of a finished, stopped, or interrupted campaign, a run superseded by a retry,
- * and pause, resume and stop - throughout, that a row already sent is never sent again.
+ * the idempotent replay of a retry whose first answer was lost, the manual retry of a finished,
+ * stopped, or interrupted campaign, a run superseded by a retry, and pause, resume and stop -
+ * throughout, that a row already sent is never sent again.
  *
  * Needs a reachable MongoDB (`MONGO_URL`, default `mongodb://127.0.0.1:27017`). It always works in
  * its own database, whatever `MONGO_DB` says, and drops that database when it finishes. Takes about
  * 50 seconds, most of it the real retry backoff and send pacing. Run with
  * `pnpm check:email-campaigns`.
  */
-import net from "node:net";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 
 import { COLLECTIONS, currentTimestampMs, getCollection, getDb, toObjectId } from "../src/server/db";
 import {
@@ -19,74 +21,106 @@ import {
   stopCampaign,
 } from "../src/server/email/campaign-control";
 import { newRunId, startCampaign } from "../src/server/email/campaign-runner";
-import { type EmailConfig, isTransientSmtpError } from "../src/server/email/transport";
+import {
+  type EmailConfig,
+  EmailSendError,
+  describeSendError,
+  isTransientSendError,
+  sendEmail,
+  verifyTransport,
+} from "../src/server/email/transport";
 
-// ---- fake SMTP server -------------------------------------------------------------------------
-// Each address maps to a list of RCPT replies consumed one per attempt; the last one repeats.
-// A reply of 0 never answers, which is how a stalled SMTP server looks to the client.
+// ---- fake Resend API --------------------------------------------------------------------------
+// Each address maps to a list of replies consumed one per attempt; the last one repeats.
+// 200 delivers. 0 never answers, which is how a stalled API looks to the client. -1 delivers and
+// then never answers: the response lost after Resend accepted the message. Any other number is
+// that HTTP error. An idempotency key that already succeeded is replayed without delivering again,
+// as Resend does.
+const API_KEY = "selftest";
+const RESTRICTED_KEY = "selftest-restricted";
+const INACTIVE_KEY = "selftest-inactive";
 const script = new Map<string, number[]>();
-const rcptAttempts = new Map<string, number>();
+const sendAttempts = new Map<string, number>();
 const delivered = new Map<string, number>();
+// Each successful key, with the body it succeeded with: Resend refuses the same key with another body.
+const replyTos = new Set<string>();
+const replyToByAddr = new Map<string, string>();
+const succeededKeys = new Map<string, string>();
+const inFlightKeys = new Set<string>();
 
-function rcptReply(addr: string): number {
-  const n = rcptAttempts.get(addr) ?? 0;
-  rcptAttempts.set(addr, n + 1);
-  const plan = script.get(addr) ?? [250];
+function nextReply(addr: string): number {
+  const n = sendAttempts.get(addr) ?? 0;
+  sendAttempts.set(addr, n + 1);
+  const plan = script.get(addr) ?? [200];
   return plan[Math.min(n, plan.length - 1)]!;
 }
 
-const server = net.createServer((sock) => {
-  let buf = "";
-  let inData = false;
-  let rcpts: string[] = [];
-  const say = (line: string) => sock.write(line + "\r\n");
-  say("220 fake ESMTP");
-  sock.on("data", (chunk) => {
-    buf += chunk.toString("utf8");
-    for (;;) {
-      if (inData) {
-        const end = buf.indexOf("\r\n.\r\n");
-        if (end < 0) return;
-        buf = buf.slice(end + 5);
-        inData = false;
-        for (const r of rcpts) delivered.set(r, (delivered.get(r) ?? 0) + 1);
-        rcpts = [];
-        say("250 queued");
-        continue;
-      }
-      const nl = buf.indexOf("\r\n");
-      if (nl < 0) return;
-      const line = buf.slice(0, nl);
-      buf = buf.slice(nl + 2);
-      const cmd = line.slice(0, 4).toUpperCase();
-      if (cmd === "EHLO") say("250-fake\r\n250-AUTH PLAIN\r\n250 8BITMIME");
-      else if (cmd === "HELO") say("250 fake");
-      else if (cmd === "AUTH") say("235 ok");
-      else if (cmd === "MAIL") {
-        rcpts = [];
-        say("250 ok");
-      } else if (cmd === "RCPT") {
-        const addr = /<([^>]+)>/.exec(line)?.[1] ?? "";
-        const code = rcptReply(addr);
-        if (code === 0) continue;
-        if (code === 250) {
-          rcpts.push(addr);
-          say("250 ok");
-        } else say(`${code} ${code >= 500 ? "5.1.1 no such user" : "4.7.1 try again later"}`);
-      } else if (cmd === "DATA") {
-        inData = true;
-        say("354 go");
-      } else if (cmd === "RSET") {
-        rcpts = [];
-        say("250 ok");
-      } else if (cmd === "NOOP") say("250 ok");
-      else if (cmd === "QUIT") {
-        say("221 bye");
-        sock.end();
-      } else say("502 unknown");
+const ERROR_NAMES: Record<number, string> = {
+  422: "validation_error",
+  429: "rate_limit_exceeded",
+  500: "internal_server_error",
+};
+
+const server = http.createServer((req, res) => {
+  const reply = (status: number, body: unknown) => {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+  const fail = (status: number, name: string, message: string) =>
+    reply(status, { statusCode: status, name, message });
+
+  let raw = "";
+  req.on("data", (chunk) => (raw += chunk));
+  req.on("end", () => {
+    const auth = req.headers.authorization ?? "";
+    if (auth === `Bearer ${INACTIVE_KEY}`) {
+      return fail(403, "restricted_api_key", "API key is not active");
     }
+    if (auth !== `Bearer ${API_KEY}` && auth !== `Bearer ${RESTRICTED_KEY}`) {
+      return fail(403, "invalid_api_key", "API key is invalid");
+    }
+    if (req.method === "GET" && req.url === "/domains") {
+      if (auth === `Bearer ${RESTRICTED_KEY}`) {
+        return fail(401, "restricted_api_key", "This API key is restricted to only send emails");
+      }
+      return reply(200, { data: [] });
+    }
+    if (req.method !== "POST" || req.url !== "/emails") return fail(404, "not_found", "Not found");
+
+    const body = JSON.parse(raw) as { to: string[]; from: string; subject: string; html: string; reply_to?: string[] };
+    const addr = body.to[0] ?? "";
+    replyTos.add(JSON.stringify(body.reply_to ?? null));
+    replyToByAddr.set(addr, JSON.stringify(body.reply_to ?? null));
+    const key = req.headers["idempotency-key"];
+    const idemKey = typeof key === "string" ? key : null;
+    if (idemKey && succeededKeys.has(idemKey)) {
+      sendAttempts.set(addr, (sendAttempts.get(addr) ?? 0) + 1);
+      if (succeededKeys.get(idemKey) !== raw) {
+        return fail(409, "invalid_idempotent_request", "Same idempotency key used with a different request payload");
+      }
+      res.setHeader("idempotent-replayed", "true");
+      return reply(200, { id: `replayed-${idemKey}` });
+    }
+    if (idemKey && inFlightKeys.has(idemKey)) {
+      return fail(409, "concurrent_idempotent_requests", "Same idempotency key used while original request is still in progress");
+    }
+
+    const code = nextReply(addr);
+    if (code === 200 || code === -1) {
+      delivered.set(addr, (delivered.get(addr) ?? 0) + 1);
+      if (idemKey) succeededKeys.set(idemKey, raw);
+      if (code === 200) return reply(200, { id: `email-${addr}` });
+      return; // accepted, but the answer never comes
+    }
+    if (code === 0) {
+      if (idemKey) {
+        inFlightKeys.add(idemKey);
+        req.socket.on("close", () => inFlightKeys.delete(idemKey));
+      }
+      return;
+    }
+    fail(code, ERROR_NAMES[code] ?? `http_${code}`, code === 422 ? "Invalid `to` field" : "try again later");
   });
-  sock.on("error", () => undefined);
 });
 
 // ---- helpers ----------------------------------------------------------------------------------
@@ -158,24 +192,23 @@ process.env.ADMIN_MONGO_DB = "pia_email_campaigns_check_admin";
 // ---- run --------------------------------------------------------------------------------------
 async function main() {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as net.AddressInfo).port;
+  const port = (server.address() as AddressInfo).port;
   const config: EmailConfig = {
-    host: "127.0.0.1",
-    port,
-    user: "selftest",
-    password: "selftest",
+    apiKey: API_KEY,
+    apiUrl: `http://127.0.0.1:${port}`,
     fromAddress: "noreply@example.test",
     fromName: "Selftest",
+    replyTo: "support@example.test",
     appName: "Selftest",
     delayMs: 50,
     testAddress: "",
   };
 
   console.log("\n== 1. automatic retry inside a run ==");
-  script.set("ok@t.test", [250]);
-  script.set("flaky@t.test", [451, 451, 250]);
-  script.set("bounce@t.test", [550]);
-  script.set("down@t.test", [451]);
+  script.set("ok@t.test", [200]);
+  script.set("flaky@t.test", [429, 500, 200]);
+  script.set("bounce@t.test", [422]);
+  script.set("down@t.test", [500]);
   const emails = ["ok@t.test", "flaky@t.test", "bounce@t.test", "down@t.test"];
   const runId = newRunId();
   const id = await insertCampaign(emails.map((email) => ({ email })), { run_id: runId });
@@ -198,7 +231,7 @@ async function main() {
     "down:failed:3",
   ]);
   check("counters", [doc.status, doc.sent_count, doc.failed_count], ["completed", 2, 2]);
-  check("RCPT attempts seen by server", emails.map((e) => rcptAttempts.get(e)), [1, 3, 1, 3]);
+  check("send attempts seen by the API", emails.map((e) => sendAttempts.get(e)), [1, 3, 1, 3]);
 
   // One email log row per recipient with the final outcome, not one per attempt.
   const logRows = async (campaignId: string) =>
@@ -227,9 +260,12 @@ async function main() {
   ]);
 
   console.log("\n== 2. manual retry of the failed rows ==");
-  script.set("bounce@t.test", [250]);
-  script.set("down@t.test", [250]);
-  rcptAttempts.clear();
+  script.set("bounce@t.test", [200]);
+  script.set("down@t.test", [200]);
+  sendAttempts.clear();
+  // The campaign recorded another Reply-To than the setting now: a Retry sends with the current one
+  // (a refused sender must be fixable with a setting) and records it.
+  await collection().updateOne({ _id: toObjectId(id) }, { $set: { reply_to: "stored@example.test" } });
   const [a, b] = await Promise.all([retryCampaign(id, config), retryCampaign(id, config)]);
   check("exactly one of two concurrent retries claims the run", [a.ok, b.ok].filter(Boolean).length, 1);
   const loser = a.ok ? b : a;
@@ -248,7 +284,7 @@ async function main() {
     0,
     1,
   ]);
-  check("already-sent rows were not re-sent", [rcptAttempts.get("ok@t.test") ?? 0, rcptAttempts.get("flaky@t.test") ?? 0], [0, 0]);
+  check("already-sent rows were not re-sent", [sendAttempts.get("ok@t.test") ?? 0, sendAttempts.get("flaky@t.test") ?? 0], [0, 0]);
   check("deliveries per address overall", emails.map((e) => delivered.get(e) ?? 0), [1, 1, 1, 1]);
   check("email log adds a row per retried recipient", await waitForLogRows(id, 6), [
     "ok:sent:campaign",
@@ -259,11 +295,22 @@ async function main() {
     "down:sent:campaign",
   ]);
 
+  check(
+    "a retry sends with the current Reply-To",
+    ["bounce@t.test", "down@t.test"].map((e) => replyToByAddr.get(e)),
+    [JSON.stringify(["support@example.test"]), JSON.stringify(["support@example.test"])],
+  );
+  check(
+    "and records it on the campaign",
+    (await collection().findOne({ _id: toObjectId(id) }))?.reply_to,
+    "support@example.test",
+  );
+
   const again = await retryCampaign(id, config);
   check("retry on a fully sent campaign is refused", again.ok ? "ok" : again.error, "Every recipient of this campaign was already reached");
 
   console.log("\n== 3. interrupted run ==");
-  rcptAttempts.clear();
+  sendAttempts.clear();
   const stale = currentTimestampMs() - 10 * 60_000;
   const intId = await insertCampaign(
     [
@@ -278,7 +325,7 @@ async function main() {
   doc = await waitDone(intId);
   check("rows", rowsOf(doc), ["was-sent:sent:1", "never-reached:sent:1", "had-failed:sent:1"]);
   check("counters", [doc.status, doc.sent_count, doc.failed_count], ["completed", 3, 0]);
-  check("sent row untouched", rcptAttempts.get("was-sent@t.test") ?? 0, 0);
+  check("sent row untouched", sendAttempts.get("was-sent@t.test") ?? 0, 0);
 
   console.log("\n== 4. live run is refused ==");
   const liveId = await insertCampaign([{ email: "x@t.test", status: "failed" }, { email: "y@t.test" }]);
@@ -404,10 +451,11 @@ async function main() {
   check("stopping an interrupted run closes it out", stopDead.ok ? [stopDead.data.status, stopDead.data.interrupted] : stopDead.error, ["stopped", false]);
 
   console.log("\n== 10. a stalled send times out and is retried ==");
-  script.set("stall@t.test", [0, 250]);
-  rcptAttempts.clear();
+  script.set("stall@t.test", [0, 200]);
+  script.set("lost-answer@t.test", [-1, 200]);
+  sendAttempts.clear();
   const stallRun = newRunId();
-  const stallEmails = ["stall@t.test", "after-stall@t.test"];
+  const stallEmails = ["stall@t.test", "lost-answer@t.test", "after-stall@t.test"];
   const stallId = await insertCampaign(stallEmails.map((email) => ({ email })), { run_id: stallRun });
   startCampaign({
     campaignId: stallId,
@@ -420,13 +468,228 @@ async function main() {
     attemptTimeoutMs: 1000,
   });
   doc = await waitDone(stallId);
-  check("rows", rowsOf(doc), ["stall:sent:2", "after-stall:sent:1"]);
-  check("deliveries", stallEmails.map((e) => delivered.get(e) ?? 0), [1, 1]);
+  check("rows", rowsOf(doc), ["stall:sent:2", "lost-answer:sent:2", "after-stall:sent:1"]);
+  check("a retry after a lost answer is replayed, not sent twice", stallEmails.map((e) => delivered.get(e) ?? 0), [1, 1, 1]);
+  const stallLog = async () => (await waitForLogRows(stallId, 3)).slice().sort();
   check(
-    "a message failed by a closed pool is retried, not recorded as refused",
-    isTransientSmtpError(new Error("Connection pool was closed")),
-    true,
+    "a lost answer replayed within the run still gets its one log row",
+    await stallLog(),
+    ["after-stall:sent:campaign", "lost-answer:sent:campaign", "stall:sent:campaign"],
   );
+  // The same rows sent again by a later run, as when a run is superseded after its sends went
+  // out: Resend replays every one, and the log already has them, so no row is added.
+  const againRun = newRunId();
+  await collection().updateOne(
+    { _id: toObjectId(stallId) },
+    {
+      $set: {
+        status: "sending",
+        run_id: againRun,
+        ...Object.fromEntries(stallEmails.map((_, index) => [`recipients.${index}.status`, "pending"])),
+      },
+    },
+  );
+  startCampaign({
+    campaignId: stallId,
+    message: { subject: "Selftest", body: "<p>hi</p>", template: "info" },
+    targets: stallEmails.map((email, index) => ({ index, email, name: email.split("@")[0]! })),
+    config,
+    initialSent: 0,
+    initialFailed: 0,
+    runId: againRun,
+    attemptTimeoutMs: 1000,
+  });
+  await waitDone(stallId);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  check("a later run's replays deliver nothing", stallEmails.map((e) => delivered.get(e) ?? 0), [1, 1, 1]);
+  check("and add no second log row", (await logRows(stallId)).length, 3);
+
+  // An earlier run's send went out as another sender, its answer was lost and it was logged
+  // failed; the envelope changed before the Retry, so Resend answers the changed-body 409. The
+  // recipient got the earlier email, and the log row says so rather than naming today's sender.
+  const replayRun = newRunId();
+  const replayId = await insertCampaign([{ email: "earlier@t.test" }], { run_id: replayRun });
+  succeededKeys.set(`campaign/${replayId}/0`, JSON.stringify({ earlier: true }));
+  await getDb().collection("email_logs").insertOne({
+    from_email: "earlier-sender@example.test",
+    from_name: "Earlier",
+    to_email: "earlier@t.test",
+    to_name: "earlier",
+    subject: "Selftest",
+    email_type: "info",
+    content: "<p>earlier</p>",
+    content_length: 14,
+    content_truncated: false,
+    status: "failed",
+    error: "Resend did not answer in time",
+    source: "campaign",
+    campaign_id: toObjectId(replayId),
+    created_at: currentTimestampMs() - 60_000,
+    updated_at: currentTimestampMs() - 60_000,
+  });
+  startCampaign({
+    campaignId: replayId,
+    message: { subject: "Selftest", body: "<p>hi</p>", template: "info" },
+    targets: [{ index: 0, email: "earlier@t.test", name: "earlier" }],
+    config,
+    initialSent: 0,
+    initialFailed: 0,
+    runId: replayRun,
+    attemptTimeoutMs: 1000,
+  });
+  check("a changed-body replay counts as sent", rowsOf(await waitDone(replayId)), ["earlier:sent:1"]);
+  const replayRows = (await waitForLogRows(replayId, 2).then(() =>
+    getDb().collection("email_logs").find({ campaign_id: toObjectId(replayId) }).sort({ created_at: 1 }).toArray()
+  )).map((row) => [row.status, row.from_email, row.content]);
+  check("and its log row names the sender and content that went out", replayRows, [
+    ["failed", "earlier-sender@example.test", "<p>earlier</p>"],
+    ["sent", "earlier-sender@example.test", "<p>earlier</p>"],
+  ]);
+
+  // The latest earlier row is a refusal: Resend answered it, so it is not the accepted attempt and
+  // is not copied; the replay is logged with this run's envelope.
+  const refusedRun = newRunId();
+  const refusedId = await insertCampaign([{ email: "refused-before@t.test" }], { run_id: refusedRun });
+  succeededKeys.set(`campaign/${refusedId}/0`, JSON.stringify({ earlier: true }));
+  await getDb().collection("email_logs").insertOne({
+    from_email: "refused-sender@example.test",
+    from_name: "Refused",
+    to_email: "refused-before@t.test",
+    to_name: "refused-before",
+    subject: "Selftest",
+    email_type: "info",
+    content: "<p>refused</p>",
+    content_length: 14,
+    content_truncated: false,
+    status: "failed",
+    error: "Resend refused the email (403 validation_error): domain not verified",
+    source: "campaign",
+    campaign_id: toObjectId(refusedId),
+    created_at: currentTimestampMs() - 60_000,
+    updated_at: currentTimestampMs() - 60_000,
+  });
+  startCampaign({
+    campaignId: refusedId,
+    message: { subject: "Selftest", body: "<p>hi</p>", template: "info" },
+    targets: [{ index: 0, email: "refused-before@t.test", name: "refused-before" }],
+    config,
+    initialSent: 0,
+    initialFailed: 0,
+    runId: refusedRun,
+    attemptTimeoutMs: 1000,
+  });
+  await waitDone(refusedId);
+  const refusedRows = (await waitForLogRows(refusedId, 2).then(() =>
+    getDb().collection("email_logs").find({ campaign_id: toObjectId(refusedId) }).sort({ created_at: 1 }).toArray()
+  )).map((row) => [row.status, row.from_email]);
+  check("a refused earlier row is not copied as the delivered one", refusedRows, [
+    ["failed", "refused-sender@example.test"],
+    ["sent", config.fromAddress],
+  ]);
+
+  // A row whose last attempt was a rate limit: an earlier attempt in that run may have been the one
+  // accepted (a timeout before the 429), so it is copied.
+  const limitedRun = newRunId();
+  const limitedId = await insertCampaign([{ email: "limited@t.test" }], { run_id: limitedRun });
+  succeededKeys.set(`campaign/${limitedId}/0`, JSON.stringify({ earlier: true }));
+  await getDb().collection("email_logs").insertOne({
+    from_email: "limited-sender@example.test",
+    from_name: "Limited",
+    to_email: "limited@t.test",
+    to_name: "limited",
+    subject: "Selftest",
+    email_type: "info",
+    content: "<p>limited</p>",
+    content_length: 14,
+    content_truncated: false,
+    status: "failed",
+    error: "Resend refused the email (429 rate_limit_exceeded): Too many requests",
+    source: "campaign",
+    campaign_id: toObjectId(limitedId),
+    created_at: currentTimestampMs() - 60_000,
+    updated_at: currentTimestampMs() - 60_000,
+  });
+  startCampaign({
+    campaignId: limitedId,
+    message: { subject: "Selftest", body: "<p>hi</p>", template: "info" },
+    targets: [{ index: 0, email: "limited@t.test", name: "limited" }],
+    config,
+    initialSent: 0,
+    initialFailed: 0,
+    runId: limitedRun,
+    attemptTimeoutMs: 1000,
+  });
+  await waitDone(limitedId);
+  const limitedRows = (await waitForLogRows(limitedId, 2).then(() =>
+    getDb().collection("email_logs").find({ campaign_id: toObjectId(limitedId) }).sort({ created_at: 1 }).toArray()
+  )).map((row) => [row.status, row.from_email]);
+  check("a row ending in a retryable answer is copied", limitedRows, [
+    ["failed", "limited-sender@example.test"],
+    ["sent", "limited-sender@example.test"],
+  ]);
+
+  console.log("\n== 11. error classification and key checks ==");
+  check(
+    "transient: no answer, rate limit, 5xx, idempotent request in progress",
+    [
+      new EmailSendError("t", null, "timeout"),
+      new EmailSendError("n", null, "network"),
+      new EmailSendError("r", 429, "rate_limit_exceeded"),
+      new EmailSendError("s", 502, "http_502"),
+      new EmailSendError("c", 409, "concurrent_idempotent_requests"),
+    ].map(isTransientSendError),
+    [true, true, true, true, true],
+  );
+  check(
+    "permanent: validation, bad key, used-up quota, changed body under a key",
+    [
+      new EmailSendError("v", 422, "validation_error"),
+      new EmailSendError("k", 403, "invalid_api_key"),
+      new EmailSendError("q", 429, "daily_quota_exceeded"),
+      new EmailSendError("i", 409, "invalid_idempotent_request"),
+      new Error("anything else"),
+    ].map(isTransientSendError),
+    [false, false, false, false, false],
+  );
+  const keyCheck = async (apiKey: string) =>
+    verifyTransport({ ...config, apiKey }).then(
+      () => "ok",
+      (error: unknown) => describeSendError(error),
+    );
+  check("a full-access key passes", await keyCheck(API_KEY), "ok");
+  check("a sending-only key passes", await keyCheck(RESTRICTED_KEY), "ok");
+  check(
+    "a key that is no longer active is refused, though Resend calls it restricted_api_key too",
+    await keyCheck(INACTIVE_KEY),
+    "Resend rejected the API key (403 restricted_api_key). Check RESEND_API_KEY in .env.local.",
+  );
+  const changedBodyAddr = "changed-body@example.test";
+  const changedBodySend = (html: string) =>
+    sendEmail({ config, toEmail: changedBodyAddr, subject: "s", html, idempotencyKey: "selftest/changed-body" });
+  await changedBodySend("<p>first</p>");
+  check(
+    "a key that already went out with another body counts as delivered, not sent twice",
+    await changedBodySend("<p>second</p>").then(
+      () => delivered.get(changedBodyAddr) ?? 0,
+      (error: unknown) => describeSendError(error),
+    ),
+    1,
+  );
+  check(
+    "a bad key is named",
+    await keyCheck("wrong"),
+    "Resend rejected the API key (403 invalid_api_key). Check RESEND_API_KEY in .env.local.",
+  );
+  check(
+    "an unreachable API is a network error",
+    await verifyTransport({ ...config, apiUrl: "http://127.0.0.1:1" }).then(
+      () => "ok",
+      (error: unknown) => (error instanceof EmailSendError ? error.code : String(error)),
+    ),
+    "network",
+  );
+
+  check("every send carried the configured Reply-To", [...replyTos], [JSON.stringify(["support@example.test"])]);
 
   console.log(`\n${failures === 0 ? "ALL PASSED" : `${failures} FAILED`}`);
 }
