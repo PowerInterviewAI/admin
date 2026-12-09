@@ -19,7 +19,7 @@ import {
   newRunId,
   startCampaign,
 } from "@/server/email/campaign-runner";
-import { type EmailConfig, describeSmtpError, verifyTransport } from "@/server/email/transport";
+import { type EmailConfig, describeSendError, verifyTransport } from "@/server/email/transport";
 import { AppError, describeWriteError } from "@/server/errors";
 import { getEmailCampaign } from "@/server/queries/email-campaigns";
 
@@ -27,7 +27,7 @@ import { getEmailCampaign } from "@/server/queries/email-campaigns";
  * Everything an admin can do to a campaign after it started: retry, pause, resume, stop.
  *
  * Kept out of the actions so it carries no session check and no `refresh()`: those are the
- * actions' half, and without them this can be driven against a real database and SMTP server from
+ * actions' half, and without them this can be driven against a real database and a fake Resend API from
  * a script (`pnpm check:email-campaigns`).
  *
  * Pause and stop are *requests* (`control`) that the running loop acts on at its next check-in,
@@ -85,7 +85,7 @@ async function reread(
  * The claim is conditional on `updated_at` still holding the value read by the caller, so two
  * admins pressing Retry (or Resume) at once start one run, not two. It also writes a fresh
  * `run_id`: an "interrupted" run is only one whose heartbeat went stale, and a run stuck in a long
- * SMTP call can still wake up afterwards. The runner checks that id before every send attempt and
+ * send call can still wake up afterwards. The runner checks that id before every send attempt and
  * stops once it no longer owns the campaign, so at most the one message it was in the middle of
  * goes out twice.
  */
@@ -107,7 +107,7 @@ async function claimAndStart({
   try {
     await verifyTransport(config);
   } catch (error) {
-    return failed(describeSmtpError(error));
+    return failed(describeSendError(error));
   }
 
   const now = currentTimestampMs();

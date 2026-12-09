@@ -1,23 +1,18 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
-
-import nodemailer, { type Transporter } from "nodemailer";
-
 import { campaignHeartbeatTimeoutMs } from "@/lib/schemas/email";
 
 /**
- * SMTP settings, read from the environment at call time rather than module scope so editing
+ * Resend settings, read from the environment at call time rather than module scope so editing
  * `.env.local` does not need a rebuild to take effect.
  *
- * Nothing here may reach a client: the password is a live API key and the host names the provider.
- * `describeEmailSetup()` below is the only shape the UI ever sees.
+ * Nothing here may reach a client: the API key is a live credential. `describeEmailSetup()` below
+ * is the only shape the UI ever sees.
  */
 export interface EmailConfig {
-  host: string;
-  port: number;
-  user: string;
-  password: string;
+  apiKey: string;
+  /** Resend's API origin. Overridable (`RESEND_API_URL`) so the check script can point at a fake. */
+  apiUrl: string;
   fromAddress: string;
   fromName: string;
   appName: string;
@@ -27,11 +22,17 @@ export interface EmailConfig {
   testAddress: string;
 }
 
+const DEFAULT_API_URL = "https://api.resend.com";
 const DEFAULT_FROM_ADDRESS = "noreply@vectorleappulse.xyz";
 const DEFAULT_FROM_NAME = "Power Interview AI Team";
 const DEFAULT_APP_NAME = "Power Interview AI";
 const DEFAULT_DELAY_MS = 1000;
-const IMPLICIT_TLS_PORT = 465;
+
+/** One request's budget, the response body included. The runner adds its own ceiling on top. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/** Resend refuses an idempotency key longer than this. */
+const MAX_IDEMPOTENCY_KEY_LENGTH = 256;
 
 export type EmailConfigResult = { ok: true; config: EmailConfig } | { ok: false; error: string };
 
@@ -41,34 +42,20 @@ function readNumber(value: string | undefined, fallback: number): number {
 }
 
 export function readEmailConfig(): EmailConfigResult {
-  const host = process.env.SMTP_HOST?.trim() ?? "";
-  const user = process.env.SMTP_EMAIL?.trim() ?? "";
-  const password = process.env.SMTP_PASSWORD ?? "";
-  const port = readNumber(process.env.SMTP_PORT, 0);
+  const apiKey = process.env.RESEND_API_KEY?.trim() ?? "";
 
-  const missing = [
-    host ? null : "SMTP_HOST",
-    port ? null : "SMTP_PORT",
-    user ? null : "SMTP_EMAIL",
-    password ? null : "SMTP_PASSWORD",
-  ].filter((name): name is string => name !== null);
-
-  if (missing.length > 0) {
+  if (!apiKey) {
     return {
       ok: false,
-      error: `Email sending is not configured: ${missing.join(", ")} ${
-        missing.length === 1 ? "is" : "are"
-      } missing from .env.local`,
+      error: "Email sending is not configured: RESEND_API_KEY is missing from .env.local",
     };
   }
 
   return {
     ok: true,
     config: {
-      host,
-      port,
-      user,
-      password,
+      apiKey,
+      apiUrl: (process.env.RESEND_API_URL?.trim() || DEFAULT_API_URL).replace(/\/+$/, ""),
       fromAddress: process.env.EMAIL_FROM_ADDRESS?.trim() || DEFAULT_FROM_ADDRESS,
       fromName: process.env.EMAIL_FROM_NAME?.trim() || DEFAULT_FROM_NAME,
       appName: process.env.APP_NAME?.trim() || DEFAULT_APP_NAME,
@@ -80,7 +67,7 @@ export function readEmailConfig(): EmailConfigResult {
 
 /**
  * How stale a campaign's heartbeat has to be before it counts as interrupted, given the pace this
- * install actually sends at. Falls back to the default pace when SMTP is unconfigured, which is
+ * install actually sends at. Falls back to the default pace when sending is unconfigured, which is
  * the only state in which no campaign can be running anyway.
  */
 export function heartbeatTimeoutMs(): number {
@@ -95,7 +82,6 @@ export interface EmailSetup {
   fromAddress: string;
   fromName: string;
   appName: string;
-  host: string;
   delayMs: number;
   testAddress: string;
 }
@@ -110,7 +96,6 @@ export function describeEmailSetup(): EmailSetup {
       fromAddress: DEFAULT_FROM_ADDRESS,
       fromName: DEFAULT_FROM_NAME,
       appName: process.env.APP_NAME?.trim() || DEFAULT_APP_NAME,
-      host: "",
       delayMs: DEFAULT_DELAY_MS,
       testAddress: process.env.EMAIL_TEST_ADDRESS?.trim() ?? "",
     };
@@ -123,172 +108,191 @@ export function describeEmailSetup(): EmailSetup {
     fromAddress: config.fromAddress,
     fromName: config.fromName,
     appName: config.appName,
-    host: config.host,
     delayMs: config.delayMs,
     testAddress: config.testAddress,
   };
 }
 
-declare global {
-  var __adminMailTransport: { key: string; transporter: Transporter } | undefined;
-}
-
 /**
- * Includes the credential, because a pooled transporter fixes its `auth` at creation. Keying on
- * host/port/user alone meant a rotated Resend key kept failing against the old one until the
- * process restarted - which contradicts `readEmailConfig` reading the environment at call time so
- * that editing `.env.local` takes effect without a rebuild.
- *
- * Hashed rather than concatenated: the key lives on `globalThis` for the life of the process, and
- * there is no reason to keep a second plaintext copy of an API key there.
+ * A failed call to Resend. `status` is the HTTP status, `null` when no response arrived; `code` is
+ * Resend's error `name` (`validation_error`, `rate_limit_exceeded` ...), or `timeout` / `network`
+ * for a request that never got an answer.
  */
-function transportKey(config: EmailConfig): string {
-  const secret = createHash("sha256").update(config.password).digest("hex");
-  return `${config.host}:${config.port}:${config.user}:${secret}`;
-}
-
-/**
- * One pooled transporter per process, cached on `globalThis` for the same reason the Mongo client
- * is: Next re-evaluates modules on every edit in development, and a module-scoped transporter
- * would leak a connection pool per reload.
- *
- * `maxConnections: 1` is deliberate. Campaigns send one recipient at a time behind a delay, so a
- * wider pool would only add idle sockets while making the provider's rate limit easier to trip.
- */
-export function getTransporter(config: EmailConfig): Transporter {
-  const key = transportKey(config);
-  const cached = globalThis.__adminMailTransport;
-
-  if (cached && cached.key === key) {
-    return cached.transporter;
+export class EmailSendError extends Error {
+  constructor(
+    message: string,
+    readonly status: number | null,
+    readonly code: string,
+  ) {
+    super(message);
+    this.name = "EmailSendError";
   }
-
-  cached?.transporter.close();
-
-  const transporter = nodemailer.createTransport({
-    host: config.host,
-    port: config.port,
-    // 465 is implicit TLS; anything else negotiates STARTTLS after connecting.
-    secure: config.port === IMPLICIT_TLS_PORT,
-    auth: { user: config.user, pass: config.password },
-    pool: true,
-    maxConnections: 1,
-    connectionTimeout: 30_000,
-    greetingTimeout: 30_000,
-    socketTimeout: 30_000,
-  });
-
-  globalThis.__adminMailTransport = { key, transporter };
-  return transporter;
 }
 
 /**
- * Drops the cached transporter so the next send opens a fresh connection. Used when an attempt
- * hits the runner's hard timeout: the pool has one connection, and it is the stuck one.
+ * `"Name" <address>`. Quoted, so a comma or angle bracket in a configured name cannot turn the
+ * header into a list.
  */
-export function resetTransporter(): void {
-  const cached = globalThis.__adminMailTransport;
-  globalThis.__adminMailTransport = undefined;
-  cached?.transporter.close();
+function formatAddress(name: string, address: string): string {
+  const quoted = name.replace(/[\\"]/g, "\\$&").replace(/[\r\n]+/g, " ");
+  return quoted ? `"${quoted}" <${address}>` : address;
+}
+
+async function callResend(
+  config: EmailConfig,
+  path: string,
+  init: RequestInit,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  try {
+    return await fetch(`${config.apiUrl}${path}`, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        "Content-Type": "application/json",
+        ...init.headers,
+      },
+      // Next caches GET fetches by default; a key check must ask Resend every time.
+      cache: "no-store",
+      signal: combined,
+    });
+  } catch (error) {
+    if (combined.aborted) {
+      throw new EmailSendError("Resend did not respond in time", null, "timeout");
+    }
+    const cause = (error as { cause?: { message?: string } })?.cause?.message;
+    throw new EmailSendError(
+      `Could not reach Resend: ${cause ?? (error as Error)?.message ?? String(error)}`,
+      null,
+      "network",
+    );
+  }
+}
+
+/** Reads Resend's `{ statusCode, name, message }` error body, falling back to the raw text. */
+async function toSendError(response: Response): Promise<EmailSendError> {
+  const text = await response.text().catch(() => "");
+  let name = "";
+  let message = text.trim();
+  try {
+    const body = JSON.parse(text) as { name?: unknown; message?: unknown };
+    if (typeof body.name === "string") name = body.name;
+    if (typeof body.message === "string") message = body.message;
+  } catch {
+    // Not JSON: a proxy or an outage page. The text is still the best description there is.
+  }
+  return new EmailSendError(
+    message || response.statusText || `HTTP ${response.status}`,
+    response.status,
+    name || `http_${response.status}`,
+  );
 }
 
 export interface SendEmailArgs {
   config: EmailConfig;
   toEmail: string;
-  toName: string;
   subject: string;
   html: string;
+  /**
+   * Sent as `Idempotency-Key`: a repeat with the same key within 24 hours returns the first
+   * success instead of sending again, so a retry after a timeout cannot mail the recipient twice.
+   */
+  idempotencyKey?: string;
+  /** Aborts the request; the runner's hard ceiling per attempt. */
+  signal?: AbortSignal;
 }
 
 /**
  * Sends one message and lets failures propagate.
  *
- * Backend and the Python bulk sender both swallow every SMTP exception into a log line, which is
+ * Backend and the Python bulk sender both swallow every send failure into a log line, which is
  * why neither can say afterwards who actually received a campaign. Here the caller records the
  * failure against the recipient, so the reason survives in the campaign document.
+ *
+ * The recipient is the bare address: it is one plain address already (see `user.ts`), and the
+ * greeting inside the body is where the name goes.
  */
 export async function sendEmail({
   config,
   toEmail,
-  toName,
   subject,
   html,
+  idempotencyKey,
+  signal,
 }: SendEmailArgs): Promise<void> {
-  const transporter = getTransporter(config);
+  const headers: Record<string, string> = {};
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey.slice(0, MAX_IDEMPOTENCY_KEY_LENGTH);
 
-  await transporter.sendMail({
-    from: { name: config.fromName, address: config.fromAddress },
-    to: { name: toName, address: toEmail },
-    subject,
-    html,
-  });
+  const response = await callResend(
+    config,
+    "/emails",
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        from: formatAddress(config.fromName, config.fromAddress),
+        to: [toEmail],
+        subject,
+        html,
+      }),
+    },
+    signal,
+  );
+
+  if (!response.ok) throw await toSendError(response);
+  // Drained so the connection goes back to the pool; the email id is not used.
+  await response.text().catch(() => "");
 }
 
-/** Opens a connection and authenticates without sending, so a bad key fails before any recipient. */
+/**
+ * Checks the key without sending, so a bad key fails before any recipient. A key restricted to
+ * sending cannot list domains and answers `restricted_api_key`, which proves it is a real key.
+ */
 export async function verifyTransport(config: EmailConfig): Promise<void> {
-  await getTransporter(config).verify();
+  const response = await callResend(config, "/domains", { method: "GET" });
+  if (response.ok) {
+    await response.text().catch(() => "");
+    return;
+  }
+  const error = await toSendError(response);
+  if (error.code === "restricted_api_key") return;
+  throw error;
 }
 
-interface SmtpError {
-  code?: string;
-  responseCode?: number;
-  response?: string;
-  message?: string;
-}
-
-const TRANSIENT_ERROR_CODES = new Set([
-  "ECONNECTION",
-  "ETIMEDOUT",
-  "EDNS",
-  "ESOCKET",
-  "ECONNRESET",
-  "EMAXLIMIT",
-]);
-
-const POOL_CLOSED_MESSAGE = "Connection pool was closed";
+/** 429s that waiting a few seconds will not clear. */
+const QUOTA_ERRORS = new Set(["daily_quota_exceeded", "monthly_quota_exceeded"]);
 
 /**
  * Whether sending the same message again a few seconds later could plausibly succeed.
  *
- * The SMTP reply code decides first when there is one: 4xx is the protocol's own "try again later"
- * (greylisting, a provider's rate limit, a full queue), 5xx is a refusal that repeating will only
- * repeat. Without a reply the failure happened below SMTP, and only the network-level codes are
- * worth another attempt - a bad credential or a TLS mismatch fails identically every time.
+ * No answer at all (a timeout, a dropped connection), a rate limit, a 5xx, or Resend still busy
+ * with the first request under the same idempotency key are worth another attempt - the key makes
+ * the repeat safe even when the first one did go out. A 4xx is a refusal that repeating will only
+ * repeat, and so is a used-up daily or monthly quota.
  */
-export function isTransientSmtpError(error: unknown): boolean {
-  const smtp = error as SmtpError;
-  const responseCode = smtp?.responseCode;
-
-  if (typeof responseCode === "number" && responseCode > 0) {
-    return responseCode >= 400 && responseCode < 500;
-  }
-  // nodemailer fails every message still queued in a pool when the pool is closed, with no code.
-  // Those messages were never attempted, and `resetTransporter` closing the pool under a concurrent
-  // campaign must not record its next recipient as a permanent failure.
-  if (smtp?.message === POOL_CLOSED_MESSAGE) return true;
-  return typeof smtp?.code === "string" && TRANSIENT_ERROR_CODES.has(smtp.code);
+export function isTransientSendError(error: unknown): boolean {
+  if (!(error instanceof EmailSendError)) return false;
+  if (error.status === null) return true;
+  if (error.status === 429) return !QUOTA_ERRORS.has(error.code);
+  if (error.status === 409) return error.code === "concurrent_idempotent_requests";
+  return error.status >= 500;
 }
 
-/**
- * Turns a driver-level failure into something an admin can act on. The generic nodemailer message
- * for a bad Resend key is `Invalid login: 535 ...`, which does not say which of the four settings
- * to go and look at.
- */
-export function describeSmtpError(error: unknown): string {
-  const smtp = error as SmtpError;
+const KEY_ERRORS = new Set(["missing_api_key", "invalid_api_key", "restricted_api_key"]);
 
-  switch (smtp?.code) {
-    case "EAUTH":
-      return "SMTP authentication failed. Check SMTP_EMAIL and SMTP_PASSWORD in .env.local.";
-    case "ECONNECTION":
-    case "ESOCKET":
-      return "Could not reach the SMTP server. Check SMTP_HOST, SMTP_PORT, and your firewall.";
-    case "ETIMEDOUT":
-    case "ECONNRESET":
-      return "The SMTP server did not respond in time.";
-    case "EENVELOPE":
-      return smtp.response ?? "The SMTP server rejected the sender or recipient address.";
-    default:
-      return smtp?.response ?? smtp?.message ?? String(error);
+/** Turns a failure into something an admin can act on, naming the setting to look at. */
+export function describeSendError(error: unknown): string {
+  if (!(error instanceof EmailSendError)) {
+    return (error as Error)?.message ?? String(error);
   }
+  if (error.code === "timeout") return "Resend did not respond in time.";
+  if (error.code === "network") {
+    return `${error.message}. Check your network and firewall (and RESEND_API_URL, if set).`;
+  }
+  if (error.status === 401 || KEY_ERRORS.has(error.code)) {
+    return `Resend rejected the API key (${error.status} ${error.code}). Check RESEND_API_KEY in .env.local.`;
+  }
+  return `Resend refused the email (${error.status} ${error.code}): ${error.message}`;
 }

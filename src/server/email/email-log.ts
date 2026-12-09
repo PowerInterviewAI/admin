@@ -6,7 +6,7 @@ import {
   type EmailLogStatus,
 } from "@/lib/schemas/email-log";
 import { COLLECTIONS, currentTimestampMs, getCollection, toObjectId } from "@/server/db";
-import { type EmailConfig, describeSmtpError } from "@/server/email/transport";
+import { type EmailConfig, describeSendError } from "@/server/email/transport";
 
 export interface EmailLogEntry {
   config: EmailConfig;
@@ -17,7 +17,7 @@ export interface EmailLogEntry {
   html: string;
   emailType: string;
   source: Exclude<EmailLogSource, "backend">;
-  /** `null` when SMTP accepted the message, otherwise the error the send failed with. */
+  /** `null` when Resend accepted the message, otherwise the error the send failed with. */
   error: unknown;
   campaignId?: string;
 }
@@ -37,9 +37,10 @@ export interface EmailLogEntry {
  * and the campaign runner settles its writes before its scheduled work ends.
  */
 export function recordEmail(entry: EmailLogEntry): Promise<void> {
-  // Never `unconfirmed` from here: nodemailer tags every socket error and timeout as connection
-  // phase, so it cannot say whether the mail transaction had started. These rows say what the
-  // campaign's own delivery row says, which is also what its Retry acts on.
+  // Never `unconfirmed` from here, even for a timeout that may have come after Resend accepted the
+  // message: a campaign send carries an idempotency key, so the Retry a `failed` row invites is
+  // replayed rather than sent twice. These rows say what the campaign's own delivery row says,
+  // which is also what its Retry acts on.
   const status: EmailLogStatus = entry.error === null ? "sent" : "failed";
   const now = currentTimestampMs();
 
@@ -66,7 +67,7 @@ async function insert(entry: EmailLogEntry, status: EmailLogStatus, now: number)
       content_length: characters.length,
       content_truncated: characters.length > EMAIL_LOG_CONTENT_MAX_CHARS,
       status,
-      error: entry.error === null ? null : describeSmtpError(entry.error),
+      error: entry.error === null ? null : describeSendError(entry.error),
       source: entry.source,
       campaign_id: entry.campaignId ? toObjectId(entry.campaignId) : null,
       created_at: now,
