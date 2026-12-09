@@ -484,8 +484,8 @@ const PAYMENT_ERRORS = [
  * replace them instead of accumulating one more admin every time.
  */
 const SEEDED_ADMINS = [
-  { username: "Priya Raghunathan", email: "priya@vectorleappulse.xyz" },
-  { username: "Tom Beckett", email: "tom@vectorleappulse.xyz" },
+  { username: "Priya Raghunathan", email: "priya@powerinterviewai.com" },
+  { username: "Tom Beckett", email: "tom@powerinterviewai.com" },
 ];
 
 const SEND_ERRORS = [
