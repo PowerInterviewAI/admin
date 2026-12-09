@@ -72,3 +72,15 @@ export function titleCase(value: string | null | undefined): string {
     .join(" ");
 }
 
+
+/**
+ * Who a user is, for places that name them in one line. Usernames are display names and can repeat
+ * across accounts, so the email (the real identity) always rides along.
+ */
+export function userLabel(user: { username?: string | null; email?: string | null }): string {
+  const username = user.username?.trim() ?? "";
+  const email = user.email ?? "";
+  if (!username) return email;
+  if (!email) return username;
+  return `${username} (${email})`;
+}

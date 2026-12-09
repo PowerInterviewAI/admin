@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { formatNumber } from "@/lib/format";
+import { formatNumber, userLabel } from "@/lib/format";
 import type { EmailAudience, RecipientOption } from "@/lib/schemas/email";
 import { cn } from "@/lib/utils";
 import { findRecipients } from "@/server/actions/email-campaigns";
@@ -84,8 +84,10 @@ export function RecipientPicker({
       {selected.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           {selected.map((option) => (
-            <Badge key={option.id} variant="secondary" className="h-6 gap-1 pr-1">
-              {option.username || option.email}
+            <Badge key={option.id} variant="secondary" className="h-6 max-w-full gap-1 pr-1">
+              <span className="max-w-72 truncate" title={userLabel(option)}>
+                {userLabel(option)}
+              </span>
               <button
                 type="button"
                 aria-label={`Remove ${option.email}`}
@@ -168,7 +170,7 @@ export function RecipientPicker({
         {audience === "one"
           ? selected.length === 0
             ? "Click a user to pick them. Search if they are not in the first matches."
-            : `${selected[0].username || selected[0].email} picked.`
+            : `${userLabel(selected[0])} picked.`
           : `${formatNumber(selected.length)} selected. Search if someone is not in the first matches.`}
       </p>
     </div>

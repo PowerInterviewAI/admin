@@ -55,7 +55,7 @@ import {
   USER_STATUSES,
   type UserPatch,
   type UserRow,
-  userPatchSchema,
+  userPatchSchemaFor,
 } from "@/lib/schemas/user";
 import { deleteUser, updateUser } from "@/server/actions/users";
 
@@ -204,7 +204,7 @@ function UserEditForm({ user, onClose }: { user: UserRow; onClose: () => void })
     handleSubmit,
     formState: { errors, isDirty, dirtyFields },
   } = useForm<UserPatch>({
-    resolver: zodResolver(userPatchSchema),
+    resolver: zodResolver(userPatchSchemaFor(user.username)),
     defaultValues: {
       username: user.username,
       email: user.email,

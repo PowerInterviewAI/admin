@@ -17,7 +17,14 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { UserCell } from "@/components/user-cell";
 import { useListParams } from "@/hooks/use-list-params";
-import { formatDate, formatPurchase, formatUsd, planLabel, titleCase } from "@/lib/format";
+import {
+  formatDate,
+  formatPurchase,
+  formatUsd,
+  planLabel,
+  titleCase,
+  userLabel,
+} from "@/lib/format";
 import { PAYMENTS_TABS, type ListTabCounts } from "@/lib/list-tabs";
 import type { Page } from "@/lib/schemas/common";
 import {
@@ -185,7 +192,7 @@ export function PaymentsView({
       <FilterBar activeCount={activeFilterCount} onReset={resetFilters}>
         {params.user_id && (
           <FilterChip
-            label={`One user: ${page.items[0]?.user?.username ?? params.user_id}`}
+            label={`One user: ${page.items[0]?.user ? userLabel(page.items[0].user) : params.user_id}`}
             onClear={() => setParams({ user_id: undefined })}
           />
         )}

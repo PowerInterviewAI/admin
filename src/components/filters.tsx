@@ -341,8 +341,10 @@ export function PageSizeSelect({
  */
 export function FilterChip({ label, onClear }: { label: string; onClear: () => void }) {
   return (
-    <Badge variant="secondary" className="gap-1 py-1 pr-1 pl-2">
-      {label}
+    <Badge variant="secondary" className="max-w-full gap-1 py-1 pr-1 pl-2">
+      <span className="max-w-96 truncate" title={label}>
+        {label}
+      </span>
       <Button
         variant="ghost"
         size="icon"

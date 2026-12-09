@@ -6,7 +6,14 @@ import { z } from "zod";
 
 import { type ActionResult, failed, ok } from "@/lib/action-result";
 import { canonicalEmail, isCertain, normalizeEmail } from "@/lib/canonical-email";
-import { type User, userPasswordSchema, userPatchSchema, userSchema } from "@/lib/schemas/user";
+import { usernameProblem } from "@/lib/email-format";
+import {
+  type User,
+  usernameChanged,
+  userPasswordSchema,
+  userPatchSchema,
+  userSchema,
+} from "@/lib/schemas/user";
 import { denyUnless } from "@/server/auth/guard";
 import { COLLECTIONS, getCollection, toObjectId } from "@/server/db";
 import { AppError, notFound } from "@/server/errors";
@@ -35,6 +42,7 @@ const auditedFieldsSchema = z.object({
   // Unknown: this read must survive a drifted email (null, a number, an object) without costing the
   // audit; it is narrowed where it is used.
   email: z.unknown(),
+  username: z.unknown(),
 });
 
 type AuditedFields = z.infer<typeof auditedFieldsSchema>;
@@ -187,7 +195,7 @@ async function inboxOwner(userId: string, email: string): Promise<boolean> {
 }
 
 const SAME_INBOX = "That address reaches the same inbox as another user's account";
-const storedEmailSchema = z.object({ email: z.unknown() });
+const storedEmailSchema = z.object({ email: z.unknown(), username: z.unknown() });
 
 // The backend's `EMAIL_CASE_INSENSITIVE`, so this check finds exactly the accounts its case-blind
 // sign-in would, through the same index.
@@ -264,23 +272,32 @@ export async function updateUser(
     // When the audited read failed (a drifted document), the email alone is read: deciding whether
     // the admin changed it must not depend on unrelated fields.
     let storedEmail: unknown = previous?.email;
+    let storedUsername: unknown = previous?.username;
     let emailUnreadable = false;
     if (!previous) {
       try {
-        storedEmail = (
-          await findOne({
-            collection: COLLECTIONS.users,
-            schema: storedEmailSchema,
-            filter: { _id: toObjectId(userId) },
-            projection: { email: 1 },
-          })
-        )?.email;
+        const fallback = await findOne({
+          collection: COLLECTIONS.users,
+          schema: storedEmailSchema,
+          filter: { _id: toObjectId(userId) },
+          projection: { email: 1, username: 1 },
+        });
+        storedEmail = fallback?.email;
+        storedUsername = fallback?.username;
       } catch (error) {
         // Unreadable: whether the admin changed it cannot be told, so the email is left as it is
         // rather than rewritten and checked against an address nobody asked to change.
         console.warn(`Could not read the email of user ${userId}:`, error);
         emailUnreadable = true;
       }
+    }
+    // The backend's username rule binds only a rename, so a legacy name over the cap stays
+    // editable; an unchanged one is left out of the write rather than rewritten trimmed.
+    if (usernameChanged(fields.username, storedUsername)) {
+      const problem = usernameProblem(fields.username);
+      if (problem) return failed(problem);
+    } else {
+      delete patch.username;
     }
     const stored = typeof storedEmail === "string" ? storedEmail : null;
     let emailWrite: "none" | "main" | "normalise" | "unknown" = "main";
