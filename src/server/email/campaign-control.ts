@@ -119,6 +119,12 @@ async function claimAndStart({
     error: null,
     finished_at: null,
     failed_count: initialFailed,
+    // A re-run sends as this install is configured now, and the campaign records that envelope, so
+    // its page shows what the latest run sent. Configured now rather than kept from creation: a
+    // sender Resend refuses (a domain not yet verified) must be fixable with a setting and a Retry.
+    from_email: config.fromAddress,
+    from_name: config.fromName,
+    reply_to: config.replyTo,
     updated_at: now,
     ...extra,
   };
@@ -141,18 +147,7 @@ async function claimAndStart({
     campaignId: campaign._id,
     message: { subject: campaign.subject, body: campaign.body, template: campaign.template },
     targets,
-    // Retry and Resume keep the envelope the campaign was created with, so every recipient gets the
-    // sender and Reply-To the campaign page shows, whatever the environment says today. Only a
-    // campaign that stored a Reply-To has a whole envelope to keep: an older one stored the sender
-    // it had then (noreply@vectorleappulse.xyz, no longer verified), so it sends as configured now.
-    config: campaign.reply_to
-      ? {
-          ...config,
-          fromAddress: campaign.from_email || config.fromAddress,
-          fromName: campaign.from_name || config.fromName,
-          replyTo: campaign.reply_to,
-        }
-      : config,
+    config,
     initialSent: campaign.sent_count,
     initialFailed,
     runId,

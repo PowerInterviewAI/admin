@@ -263,7 +263,8 @@ async function main() {
   script.set("bounce@t.test", [200]);
   script.set("down@t.test", [200]);
   sendAttempts.clear();
-  // The campaign was created with another Reply-To than the setting now: a Retry keeps the stored one.
+  // The campaign recorded another Reply-To than the setting now: a Retry sends with the current one
+  // (a refused sender must be fixable with a setting) and records it.
   await collection().updateOne({ _id: toObjectId(id) }, { $set: { reply_to: "stored@example.test" } });
   const [a, b] = await Promise.all([retryCampaign(id, config), retryCampaign(id, config)]);
   check("exactly one of two concurrent retries claims the run", [a.ok, b.ok].filter(Boolean).length, 1);
@@ -295,9 +296,14 @@ async function main() {
   ]);
 
   check(
-    "a retry sends with the Reply-To the campaign was created with",
+    "a retry sends with the current Reply-To",
     ["bounce@t.test", "down@t.test"].map((e) => replyToByAddr.get(e)),
-    [JSON.stringify(["stored@example.test"]), JSON.stringify(["stored@example.test"])],
+    [JSON.stringify(["support@example.test"]), JSON.stringify(["support@example.test"])],
+  );
+  check(
+    "and records it on the campaign",
+    (await collection().findOne({ _id: toObjectId(id) }))?.reply_to,
+    "support@example.test",
   );
 
   const again = await retryCampaign(id, config);
@@ -559,11 +565,7 @@ async function main() {
     "network",
   );
 
-  check(
-    "every other send carried the configured Reply-To",
-    [...replyTos].filter((r) => r !== JSON.stringify(["stored@example.test"])),
-    [JSON.stringify(["support@example.test"])],
-  );
+  check("every send carried the configured Reply-To", [...replyTos], [JSON.stringify(["support@example.test"])]);
 
   console.log(`\n${failures === 0 ? "ALL PASSED" : `${failures} FAILED`}`);
 }

@@ -1309,7 +1309,7 @@ async function main() {
       finished_at: spec.status === "sending" ? null : lastTouch,
       error:
         spec.status === "failed"
-          ? "Resend rejected the API key (403 invalid_api_key). Check RESEND_API_KEY in .env.local."
+          ? "connection 3 to 127.0.0.1:27017 closed"
           : null,
       recipients,
     };

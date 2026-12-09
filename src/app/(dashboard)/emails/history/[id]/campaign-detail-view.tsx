@@ -163,11 +163,15 @@ function Figure({ label, value, alert }: { label: string; value: number; alert?:
 }
 
 /**
- * Who the campaign went out as, and what a Retry or Resume sends as: the stored envelope when the
- * campaign kept one (it has a `reply_to`), otherwise today's settings (see `claimAndStart`).
+ * Who the latest run went out as. A Retry or Resume sends with today's settings and records them
+ * (see `claimAndStart`), so the page says so when those differ from what is recorded.
  */
 function Envelope({ campaign, current }: { campaign: EmailCampaignRow; current: CurrentEnvelope }) {
   const kept = Boolean(campaign.reply_to);
+  const changed =
+    campaign.from_email !== current.fromAddress ||
+    campaign.from_name !== current.fromName ||
+    campaign.reply_to !== current.replyTo;
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
       <dt className="text-muted-foreground">From</dt>
@@ -177,9 +181,9 @@ function Envelope({ campaign, current }: { campaign: EmailCampaignRow; current: 
       </dd>
       <dt className="text-muted-foreground">Reply-To</dt>
       <dd className="truncate">{kept ? campaign.reply_to : "None"}</dd>
-      {!kept && (
+      {changed && (
         <dd className="col-span-2 text-muted-foreground">
-          Sent before campaigns kept their sender: a Retry or Resume sends as {current.fromName}{" "}
+          A Retry or Resume sends with the current settings: {current.fromName}{" "}
           &lt;{current.fromAddress}&gt;, Reply-To {current.replyTo}.
         </dd>
       )}
@@ -213,9 +217,9 @@ function CampaignTabs({
         body: campaign.body,
         template: campaign.template,
         year: campaign.created_at ? new Date(campaign.created_at).getFullYear() : year,
-        // The address the campaign was sent with, not today's setting. A campaign from before it was
-        // stored is shown with today's Reply-To, what a re-run would send: like the rest of this
-        // preview it is re-rendered through the current layout, not a copy of the bytes that went out.
+        // The latest run's Reply-To. A campaign from before it was stored is shown with today's, what
+        // a re-run would send: like the rest of this preview it is re-rendered through the current
+        // layout, not a copy of the bytes that went out.
         supportEmail: campaign.reply_to || replyTo,
       }),
     [
