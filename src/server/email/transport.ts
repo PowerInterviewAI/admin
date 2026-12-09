@@ -205,6 +205,15 @@ export interface SendEmailArgs {
 }
 
 /**
+ * `replayed` is true when Resend answered from an earlier success under the same idempotency key
+ * (its `idempotent-replayed` header, or the changed-body 409 in `sendEmail`): nothing was delivered by this
+ * call, because the recipient already had the email.
+ */
+export interface SendResult {
+  replayed: boolean;
+}
+
+/**
  * Sends one message and lets failures propagate.
  *
  * Backend and the Python bulk sender both swallow every send failure into a log line, which is
@@ -214,15 +223,6 @@ export interface SendEmailArgs {
  * The recipient is the bare address: it is one plain address already (see `user.ts`), and the
  * greeting inside the body is where the name goes.
  */
-/**
- * `replayed` is true when Resend answered from an earlier success under the same idempotency key
- * (its `idempotent-replayed` header, or the changed-body 409 above): nothing was delivered by this
- * call, because the recipient already had the email.
- */
-export interface SendResult {
-  replayed: boolean;
-}
-
 export async function sendEmail({
   config,
   toEmail,
