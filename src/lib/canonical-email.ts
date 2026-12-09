@@ -98,9 +98,9 @@ export function isCertain(email: string): boolean {
  * The mailbox an address delivers to, stored as `users.email_canonical`. The backend matches
  * signups against it so a plus-tag or a Gmail dot cannot open a second account (and a second free
  * trial) on one inbox, so an admin edit to `email` has to move it too. The backend also re-derives
- * it every few minutes, which corrects anything this misses.
+ * it every ten minutes or so, which corrects anything this misses.
  *
- * Trimmed and lowercased like every stored address; quotes around the local part and a trailing
+ * Normalized (`normalizeEmail`) like every stored address; quotes around the local part and a trailing
  * root dot are dropped, since mail to those still reaches the bare address.
  */
 export function canonicalEmail(email: string): string {

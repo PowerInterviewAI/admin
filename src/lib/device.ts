@@ -148,8 +148,8 @@ function osReleaseOf(ua: string): string | null {
  * OS release says anything about the device.
  *
  * The app's token is returned as sent. A request without one is put in the same shape from what
- * its user agent does say: an older app build as `PowerInterview/1.4.2 (win32; x64; 10.0)` (the
- * name and version Electron's default string carried), a browser as `Chrome/144 (win32; x64;
+ * its user agent does say: an older app build as `power-interview-ai/1.9.2 (win32; x64; 10.0)` (the
+ * name and version Electron's default string carried, `PowerInterview` when no name is found), a browser as `Chrome/144 (win32; x64;
  * 10.0)`. Anything else (a script, another program) keeps its first product token, never the
  * whole string.
  */
