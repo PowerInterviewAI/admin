@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Compose email" };
 export default async function EmailsPage() {
   // Like the dashboard, this route reads no search params, so without an explicit request
   // dependency Next prerenders it at build time - against a database that is not running then, and
-  // baking in an SMTP configuration read from whatever environment the build happened to have.
+  // baking in an email configuration read from whatever environment the build happened to have.
   await connection();
 
   const setup = describeEmailSetup();

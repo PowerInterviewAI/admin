@@ -106,10 +106,10 @@ export function EmailComposer({
   const canWrite = useCan("emails:send");
 
   /**
-   * Two independent reasons sending can be off - no SMTP configuration, or a read-only account -
+   * Two independent reasons sending can be off - no email configuration, or a read-only account -
    * and both disable the same three controls. Composing and previewing stay live either way: an
-   * admin without SMTP still wants to write the campaign, and a guest reading the page should see
-   * what is queued rather than a blank panel.
+   * admin without an API key still wants to write the campaign, and a guest reading the page should
+   * see what is queued rather than a blank panel.
    */
   const canSend = setup.configured && canWrite;
 

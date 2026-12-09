@@ -17,8 +17,8 @@ export const RECIPIENT_SEARCH_LIMIT = 25;
 
 /**
  * Only active users are ever mailable, matching the query the Python bulk sender runs, and only
- * ones with a usable address: a blank or missing `email` is rejected by the SMTP server per
- * recipient, which would fill a campaign's delivery log with failures the admin cannot fix.
+ * ones with a usable address: a blank or missing `email` is rejected by Resend per recipient,
+ * which would fill a campaign's delivery log with failures the admin cannot fix.
  */
 const MAILABLE: Filter<Document> = {
   status: "active",

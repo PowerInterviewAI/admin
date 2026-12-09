@@ -76,7 +76,7 @@ export const emailDeliverySchema = z.object({
   status: emailDeliveryStatusSchema.catch("pending"),
   error: z.string().nullish().default(null),
   sent_at: z.number().int().nullish().default(null),
-  /** SMTP attempts the last run made for this row. 0 for a row no run has reached yet. */
+  /** Send attempts the last run made for this row. 0 for a row no run has reached yet. */
   attempts: z.number().int().default(0),
 });
 
@@ -178,7 +178,7 @@ export const CAMPAIGN_HEARTBEAT_TIMEOUT_MS = 60_000;
  * The heartbeat only ticks once per recipient, so the threshold has to clear the configured pace
  * or a healthy run looks dead between two sends. `EMAIL_SEND_DELAY_MS` has no upper bound - anyone
  * throttling hard for a provider limit would otherwise watch every live campaign report itself as
- * interrupted. Three intervals of slack absorbs an unusually slow SMTP round trip on top.
+ * interrupted. Three intervals of slack absorbs an unusually slow API round trip on top.
  */
 export function campaignHeartbeatTimeoutMs(delayMs: number): number {
   return Math.max(CAMPAIGN_HEARTBEAT_TIMEOUT_MS, delayMs * 3);

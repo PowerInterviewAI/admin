@@ -8,7 +8,7 @@
  * of the shared layout is that marketing mail and transactional mail read as the same product.
  *
  * Deliberately isomorphic (no `server-only`): the composer's live preview and the actual send call
- * the same function, so what an admin approves is byte-for-byte what leaves the SMTP server.
+ * the same function, so what an admin approves is byte-for-byte what is handed to Resend.
  */
 
 import { normalizeEmailBody } from "@/lib/email/body";
@@ -83,7 +83,7 @@ export function renderEmailHtml({
   // The only rewrite this function performs, and it happens here rather than at a call site so the
   // preview and the send cannot end up with different strings. A pasted document is the one body
   // shape where the two would otherwise disagree: an HTML parser drops a nested `<html>`/`<body>`
-  // without complaint, so the frame looks right while SMTP still receives the nesting.
+  // without complaint, so the frame looks right while Resend still receives the nesting.
   const fragment = normalizeEmailBody(body);
 
   return `<!doctype html>

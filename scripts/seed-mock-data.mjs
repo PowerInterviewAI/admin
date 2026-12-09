@@ -488,10 +488,10 @@ const SEEDED_ADMINS = [
   { username: "Tom Beckett", email: "tom@vectorleappulse.xyz" },
 ];
 
-const SMTP_ERRORS = [
-  "550 5.1.1 Recipient address rejected: User unknown",
-  "Connection timed out after 30000ms",
-  "421 4.7.0 Too many messages, slow down",
+const SEND_ERRORS = [
+  "Resend refused the email (422 validation_error): Invalid `to` field. The email address needs to follow the `email@example.com` format.",
+  "Resend did not respond in time.",
+  "Resend refused the email (429 rate_limit_exceeded): Too many requests. You can only make 2 requests per second.",
 ];
 
 // ---------------------------------------------------------------------------
@@ -1278,7 +1278,7 @@ async function main() {
       const bounced = spec.status === "failed" ? index >= 6 : chance(0.022);
       if (bounced) {
         recipient.status = "failed";
-        recipient.error = pick(SMTP_ERRORS);
+        recipient.error = pick(SEND_ERRORS);
         failed += 1;
       } else {
         recipient.status = "sent";
@@ -1305,7 +1305,7 @@ async function main() {
       finished_at: spec.status === "sending" ? null : lastTouch,
       error:
         spec.status === "failed"
-          ? "SMTP connection closed by the provider after 6 messages"
+          ? "Resend rejected the API key (403 invalid_api_key). Check RESEND_API_KEY in .env.local."
           : null,
       recipients,
     };

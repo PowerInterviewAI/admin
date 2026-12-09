@@ -160,7 +160,7 @@ function CampaignTabs({
   appName: string;
   year: number;
 }) {
-  // What left the SMTP server, rebuilt from the stored fragment through the same renderer the send
+  // What was handed to Resend, rebuilt from the stored fragment through the same renderer the send
   // used. The greeting is the composer's stand-in rather than a real recipient's: every recipient
   // got their own name, and picking whoever happens to sit first in the delivery log would show one
   // arbitrary person's copy as if it were the campaign. The footer year comes from when the
