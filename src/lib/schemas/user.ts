@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { usernameProblem } from "@/lib/username-rules";
 import { objectIdSchema, timestampsSchema } from "@/lib/schemas/common";
 import { INTERVIEW_KINDS } from "@/lib/schemas/interview";
 
@@ -71,7 +72,7 @@ export type User = z.infer<typeof userSchema>;
 export const userPresenceSchema = z.object({
   last_seen_at: z.number(),
   interview: z.object({ kind: z.enum(INTERVIEW_KINDS), started_at: z.number() }).nullable(),
-  /** One per online app, newest ping first; the raw UA, parsed for display by `parseDevice`. */
+  /** One per online app, newest ping first; the raw UA, labelled for display by `deviceLabel`. */
   devices: z
     .array(z.object({ user_agent: z.string(), last_seen_at: z.number() }))
     .default([]),
@@ -99,11 +100,22 @@ export type UserRow = z.infer<typeof userRowSchema>;
  * unlike the old PATCH body there is no id field here to omit or mismatch.
  */
 export const userPatchSchema = z.object({
-  username: z.string().min(1, "Username is required"),
-  email: z.email("Enter a valid email"),
+  // Trimmed like the backend's `Username`. Its length and character rule is applied only to a
+  // changed name (`userPatchSchemaFor`, and `updateUser` on the server): accounts created before the
+  // backend capped names keep whatever they have until renamed, and must stay editable.
+  username: z.string().trim().min(1, "Username is required"),
+  // Trimmed and lowercased, the part of the backend's `normalize_email` that the unique email index
+  // depends on (lookalike folding is left to the server action's checks): a mixed-case twin of another account would slip past that index.
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    // zod's default email pattern refuses `,;<>"`, whitespace and a second `@`, which is what keeps
+    // a stored address from naming two recipients; 254 is the SMTP limit the backend also applies.
+    .pipe(z.email("Enter a valid email").max(254, "Enter a valid email")),
   status: userStatusSchema,
   // These three are optional, and left out unless the admin changed them: backend moves each on
-  // its own (a payment or the free hour running out promotes a trial user; the meter spends free
+  // its own (a payment or the free time running out promotes a trial user; the meter spends free
   // credits during an interview; a payment extends the subscription), so writing
   // back the value the sheet opened with would undo whatever landed in between. `null` removes the
   // subscription.
@@ -114,6 +126,20 @@ export const userPatchSchema = z.object({
 });
 
 export type UserPatch = z.infer<typeof userPatchSchema>;
+
+/** Whether `next` (already trimmed) renames the account stored as `stored`. */
+export function usernameChanged(next: string, stored: unknown): boolean {
+  return typeof stored !== "string" || stored.trim() !== next;
+}
+
+/** The edit sheet's schema for one user: the username rule applies only once the name is changed. */
+export function userPatchSchemaFor(storedUsername: string) {
+  return userPatchSchema.superRefine((values, ctx) => {
+    if (!usernameChanged(values.username, storedUsername)) return;
+    const problem = usernameProblem(values.username);
+    if (problem) ctx.addIssue({ code: "custom", path: ["username"], message: problem });
+  });
+}
 
 /**
  * bcrypt hashes at most the first 72 bytes of a password and silently ignores the rest, on both

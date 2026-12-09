@@ -27,7 +27,14 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { formatDate, formatPurchase, formatUsd, planLabel, titleCase } from "@/lib/format";
+import {
+  formatDate,
+  formatPurchase,
+  formatUsd,
+  planLabel,
+  titleCase,
+  userLabel,
+} from "@/lib/format";
 import {
   PAYMENT_STATUSES,
   type PaymentPatch,
@@ -135,7 +142,7 @@ function PaymentEditForm({ payment, onClose }: { payment: PaymentRow; onClose: (
               <div className="flex flex-wrap items-center gap-2">
                 <RelatedLink
                   href={`/users?q=${encodeURIComponent(payment.user.email)}`}
-                  label={payment.user.username}
+                  label={userLabel(payment.user)}
                 />
                 <RelatedLink
                   href={`/payments?user_id=${payment.user_id}`}

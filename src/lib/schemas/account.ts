@@ -166,7 +166,7 @@ export type SignInInput = z.infer<typeof signInSchema>;
 export const signUpSchema = z
   .object({
     name: z.string().min(1, "Enter your name").max(80, "That name is too long"),
-    email: z.email("Enter a valid email"),
+    email: z.email("Enter a valid email").max(254, "Enter a valid email"),
     password: passwordField,
     confirm_password: z.string(),
   })
@@ -184,7 +184,7 @@ export type SignUpInput = z.infer<typeof signUpSchema>;
  */
 export const accountCreateSchema = z.object({
   name: z.string().min(1, "Enter a name").max(80, "That name is too long"),
-  email: z.email("Enter a valid email"),
+  email: z.email("Enter a valid email").max(254, "Enter a valid email"),
   role: accountRoleSchema,
   password: passwordField,
 });

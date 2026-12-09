@@ -4,6 +4,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
 
 import { DataTable } from "@/components/data-table";
+import { DeviceLabel } from "@/components/device-label";
 import { ExportButton } from "@/components/export-button";
 import { FilterTabs } from "@/components/filter-tabs";
 import {
@@ -17,9 +18,16 @@ import { Badge } from "@/components/ui/badge";
 import { useListParams } from "@/hooks/use-list-params";
 import { formatDate, titleCase } from "@/lib/format";
 import { AUDIT_LOGS_TABS, type ListTabCounts } from "@/lib/list-tabs";
-import { AUDIT_EVENT_TYPES, AUDIT_STATUSES, type AuditLog } from "@/lib/schemas/audit-log";
+import {
+  AUDIT_EVENT_TYPES,
+  AUDIT_STATUSES,
+  type AuditLog,
+} from "@/lib/schemas/audit-log";
 import type { Page } from "@/lib/schemas/common";
-import { type AuditLogsSearchParams, auditLogsSearchParamsSchema } from "@/lib/search-params";
+import {
+  type AuditLogsSearchParams,
+  auditLogsSearchParamsSchema,
+} from "@/lib/search-params";
 import { exportAuditLogsCsv } from "@/server/actions/exports";
 
 import { AuditLogDialog } from "./audit-log-dialog";
@@ -28,7 +36,9 @@ const columns: ColumnDef<AuditLog, unknown>[] = [
   {
     accessorKey: "event_type",
     header: "Event",
-    cell: ({ row }) => <span className="font-medium">{titleCase(row.original.event_type)}</span>,
+    cell: ({ row }) => (
+      <span className="font-medium">{titleCase(row.original.event_type)}</span>
+    ),
   },
   {
     accessorKey: "email",
@@ -39,7 +49,11 @@ const columns: ColumnDef<AuditLog, unknown>[] = [
     accessorKey: "status",
     header: "Status",
     cell: ({ row }) => (
-      <Badge variant={row.original.status === "success" ? "secondary" : "destructive"}>
+      <Badge
+        variant={
+          row.original.status === "success" ? "secondary" : "destructive"
+        }
+      >
         {row.original.status}
       </Badge>
     ),
@@ -52,11 +66,8 @@ const columns: ColumnDef<AuditLog, unknown>[] = [
   {
     accessorKey: "user_agent",
     header: "Device",
-    cell: ({ row }) => (
-      <span className="block max-w-md truncate text-xs text-muted-foreground">
-        {row.original.user_agent ?? "—"}
-      </span>
-    ),
+    // A row the dashboard wrote itself names no device, and is not an unidentified client.
+    cell: ({ row }) => <DeviceLabel userAgent={row.original.user_agent} fallback="-" />,
   },
   {
     accessorKey: "created_at",
@@ -66,8 +77,7 @@ const columns: ColumnDef<AuditLog, unknown>[] = [
   },
 ];
 
-/** Long enough to push everything else off screen, and only wanted when chasing one device. */
-const HIDDEN_BY_DEFAULT = ["user_agent"];
+const HIDDEN_BY_DEFAULT: string[] = [];
 
 export function AuditLogsView({
   params,
@@ -78,13 +88,13 @@ export function AuditLogsView({
   page: Page<AuditLog>;
   tabCounts: ListTabCounts;
 }) {
-  const { setParams, resetFilters, activeFilterCount, isPending } = useListParams(
-    auditLogsSearchParamsSchema,
-    params,
-  );
+  const { setParams, resetFilters, activeFilterCount, isPending } =
+    useListParams(auditLogsSearchParamsSchema, params);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const selected = selectedId ? (page.items.find((log) => log._id === selectedId) ?? null) : null;
+  const selected = selectedId
+    ? (page.items.find((log) => log._id === selectedId) ?? null)
+    : null;
 
   const pagination = useMemo(
     () => ({
@@ -103,7 +113,8 @@ export function AuditLogsView({
     () => ({
       sortBy: "created_at",
       sortDir: params.sort_dir,
-      onSortChange: (_sortBy: string, sortDir: "asc" | "desc") => setParams({ sort_dir: sortDir }),
+      onSortChange: (_sortBy: string, sortDir: "asc" | "desc") =>
+        setParams({ sort_dir: sortDir }),
     }),
     [params.sort_dir, setParams],
   );

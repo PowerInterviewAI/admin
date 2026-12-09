@@ -55,7 +55,7 @@ import {
   USER_STATUSES,
   type UserPatch,
   type UserRow,
-  userPatchSchema,
+  userPatchSchemaFor,
 } from "@/lib/schemas/user";
 import { deleteUser, updateUser } from "@/server/actions/users";
 
@@ -204,7 +204,7 @@ function UserEditForm({ user, onClose }: { user: UserRow; onClose: () => void })
     handleSubmit,
     formState: { errors, isDirty, dirtyFields },
   } = useForm<UserPatch>({
-    resolver: zodResolver(userPatchSchema),
+    resolver: zodResolver(userPatchSchemaFor(user.username)),
     defaultValues: {
       username: user.username,
       email: user.email,
@@ -232,7 +232,8 @@ function UserEditForm({ user, onClose }: { user: UserRow; onClose: () => void })
         toast.error(result.error);
         return;
       }
-      toast.success("User updated");
+      if ("warning" in result && result.warning) toast.warning(result.warning);
+      else toast.success("User updated");
       onClose();
     });
   });
@@ -366,8 +367,9 @@ function UserEditForm({ user, onClose }: { user: UserRow; onClose: () => void })
                 {...register("credits", { valueAsNumber: true })}
               />
               <FieldDescription>
-                The free hour (600 credits), spent at 10 a minute only while the user has no
-                subscription. At zero a free user&apos;s session stops.
+                Free interview time: new accounts start with 150 credits (15 minutes; older ones
+                got 300 or 600), spent at 10 a minute only while the user has no subscription. At zero a
+                free user&apos;s session stops.
               </FieldDescription>
               <FieldError errors={[errors.credits]} />
             </Field>

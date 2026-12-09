@@ -1,6 +1,6 @@
 import "server-only";
 
-import { type Filter, ObjectId, type Sort } from "mongodb";
+import { type CollationOptions, type Filter, ObjectId, type Sort } from "mongodb";
 import type { z } from "zod";
 
 import type { Page } from "@/lib/schemas/common";
@@ -99,9 +99,10 @@ export async function findMany<T>({
   sort,
   limit,
   projection,
-}: Omit<FindPageOptions<T>, "offset">): Promise<T[]> {
+  collation,
+}: Omit<FindPageOptions<T>, "offset"> & { collation?: CollationOptions }): Promise<T[]> {
   const docs = await getCollection(collection)
-    .find(filter, { sort, limit, projection })
+    .find(filter, { sort, limit, projection, ...(collation ? { collation } : {}) })
     .toArray();
   return docs.map((doc) => parseDocument(schema, doc, collection));
 }

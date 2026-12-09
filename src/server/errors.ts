@@ -12,11 +12,14 @@ export type AppErrorCode =
 
 export class AppError extends Error {
   readonly code: AppErrorCode;
+  /** For a duplicate key, the field the unique index refused. */
+  readonly field?: string;
 
-  constructor(code: AppErrorCode, message: string) {
+  constructor(code: AppErrorCode, message: string, field?: string) {
     super(message);
     this.name = "AppError";
     this.code = code;
+    this.field = field;
   }
 }
 
@@ -37,8 +40,15 @@ export function describeWriteError(error: unknown, what: string): AppError {
 
   if (error instanceof MongoServerError && error.code === DUPLICATE_KEY) {
     const field = Object.keys((error.keyValue as Record<string, unknown> | undefined) ?? {})[0];
+    // `email_canonical` is the backend's mailbox key (one account per inbox); to an admin it is
+    // the email that is taken, not an internal field name.
+    if (field === "email_canonical") {
+      // The refusing account may hold a different alias of the inbox, so "already uses" would send
+      // the admin searching for an exact address nobody has.
+      return new AppError("conflict", `That address reaches the same inbox as another ${what}'s account`, field);
+    }
     const label = field ? field.replace(/_/g, " ") : "value";
-    return new AppError("conflict", `Another ${what} already uses that ${label}`);
+    return new AppError("conflict", `Another ${what} already uses that ${label}`, field);
   }
 
   return new AppError("unavailable", error instanceof Error ? error.message : String(error));
