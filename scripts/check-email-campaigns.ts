@@ -43,6 +43,7 @@ const script = new Map<string, number[]>();
 const sendAttempts = new Map<string, number>();
 const delivered = new Map<string, number>();
 // Each successful key, with the body it succeeded with: Resend refuses the same key with another body.
+const replyTos = new Set<string>();
 const succeededKeys = new Map<string, string>();
 const inFlightKeys = new Set<string>();
 
@@ -85,8 +86,9 @@ const server = http.createServer((req, res) => {
     }
     if (req.method !== "POST" || req.url !== "/emails") return fail(404, "not_found", "Not found");
 
-    const body = JSON.parse(raw) as { to: string[]; from: string; subject: string; html: string };
+    const body = JSON.parse(raw) as { to: string[]; from: string; subject: string; html: string; reply_to?: string[] };
     const addr = body.to[0] ?? "";
+    replyTos.add(JSON.stringify(body.reply_to ?? null));
     const key = req.headers["idempotency-key"];
     const idemKey = typeof key === "string" ? key : null;
     if (idemKey && succeededKeys.has(idemKey)) {
@@ -194,6 +196,7 @@ async function main() {
     apiUrl: `http://127.0.0.1:${port}`,
     fromAddress: "noreply@example.test",
     fromName: "Selftest",
+    replyTo: "support@example.test",
     appName: "Selftest",
     delayMs: 50,
     testAddress: "",
@@ -545,6 +548,8 @@ async function main() {
     ),
     "network",
   );
+
+  check("every send carried the support inbox as Reply-To", [...replyTos], [JSON.stringify(["support@example.test"])]);
 
   console.log(`\n${failures === 0 ? "ALL PASSED" : `${failures} FAILED`}`);
 }

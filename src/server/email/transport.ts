@@ -15,6 +15,8 @@ export interface EmailConfig {
   apiUrl: string;
   fromAddress: string;
   fromName: string;
+  /** Where a reply goes: the support inbox, never the no-reply sender. */
+  replyTo: string;
   appName: string;
   /** Pause between recipients, holding the run under the provider's rate limit. */
   delayMs: number;
@@ -27,6 +29,8 @@ const DEFAULT_API_URL = "https://api.resend.com";
 // unsubscribes) stays apart from the backend's transactional mail on powerinterviewai.com.
 const DEFAULT_FROM_ADDRESS = "noreply@marketing.powerinterviewai.com";
 const DEFAULT_FROM_NAME = "Power Interview AI Team";
+// Every email the product sends, backend or campaign, takes replies at the support inbox.
+const DEFAULT_REPLY_TO = "support@powerinterviewai.com";
 const DEFAULT_APP_NAME = "Power Interview AI";
 const DEFAULT_DELAY_MS = 1000;
 
@@ -60,6 +64,7 @@ export function readEmailConfig(): EmailConfigResult {
       apiUrl: (process.env.RESEND_API_URL?.trim() || DEFAULT_API_URL).replace(/\/+$/, ""),
       fromAddress: process.env.EMAIL_FROM_ADDRESS?.trim() || DEFAULT_FROM_ADDRESS,
       fromName: process.env.EMAIL_FROM_NAME?.trim() || DEFAULT_FROM_NAME,
+      replyTo: process.env.EMAIL_REPLY_TO?.trim() || DEFAULT_REPLY_TO,
       appName: process.env.APP_NAME?.trim() || DEFAULT_APP_NAME,
       delayMs: readNumber(process.env.EMAIL_SEND_DELAY_MS, DEFAULT_DELAY_MS),
       testAddress: process.env.EMAIL_TEST_ADDRESS?.trim() ?? "",
@@ -83,6 +88,7 @@ export interface EmailSetup {
   error: string | null;
   fromAddress: string;
   fromName: string;
+  replyTo: string;
   appName: string;
   delayMs: number;
   testAddress: string;
@@ -95,8 +101,9 @@ export function describeEmailSetup(): EmailSetup {
     return {
       configured: false,
       error: result.error,
-      fromAddress: DEFAULT_FROM_ADDRESS,
-      fromName: DEFAULT_FROM_NAME,
+      fromAddress: process.env.EMAIL_FROM_ADDRESS?.trim() || DEFAULT_FROM_ADDRESS,
+      fromName: process.env.EMAIL_FROM_NAME?.trim() || DEFAULT_FROM_NAME,
+      replyTo: process.env.EMAIL_REPLY_TO?.trim() || DEFAULT_REPLY_TO,
       appName: process.env.APP_NAME?.trim() || DEFAULT_APP_NAME,
       delayMs: DEFAULT_DELAY_MS,
       testAddress: process.env.EMAIL_TEST_ADDRESS?.trim() ?? "",
@@ -109,6 +116,7 @@ export function describeEmailSetup(): EmailSetup {
     error: null,
     fromAddress: config.fromAddress,
     fromName: config.fromName,
+    replyTo: config.replyTo,
     appName: config.appName,
     delayMs: config.delayMs,
     testAddress: config.testAddress,
@@ -245,6 +253,7 @@ export async function sendEmail({
       body: JSON.stringify({
         from: formatAddress(config.fromName, config.fromAddress),
         to: [toEmail],
+        reply_to: [config.replyTo],
         subject,
         html,
       }),

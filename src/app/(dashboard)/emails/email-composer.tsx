@@ -425,6 +425,7 @@ export function EmailComposer({
           appName={setup.appName}
           fromName={setup.fromName}
           fromAddress={setup.fromAddress}
+          replyTo={setup.replyTo}
           year={year}
         />
 
@@ -600,6 +601,7 @@ function PreviewPane({
   appName,
   fromName,
   fromAddress,
+  replyTo,
   year,
 }: {
   ref: React.Ref<PreviewHandle>;
@@ -607,6 +609,7 @@ function PreviewPane({
   appName: string;
   fromName: string;
   fromAddress: string;
+  replyTo: string;
   year: number;
 }) {
   const template = useWatch({ control, name: "template" });
@@ -670,6 +673,7 @@ function PreviewPane({
       subject={message.subject}
       fromName={fromName}
       fromAddress={fromAddress}
+      replyTo={replyTo}
       warnings={warnings}
     />
   );
