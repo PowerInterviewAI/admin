@@ -1304,6 +1304,8 @@ async function main() {
       failed_count: failed,
       from_email: FROM_EMAIL,
       from_name: FROM_NAME,
+      // Stored like a real campaign's, so the seed does not read as one from before envelopes were kept.
+      reply_to: `support@${APP_DOMAIN}`,
       finished_at: spec.status === "sending" ? null : lastTouch,
       error:
         spec.status === "failed"
