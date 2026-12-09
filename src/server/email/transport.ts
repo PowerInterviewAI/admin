@@ -23,7 +23,9 @@ export interface EmailConfig {
 }
 
 const DEFAULT_API_URL = "https://api.resend.com";
-const DEFAULT_FROM_ADDRESS = "noreply@powerinterviewai.com";
+// Marketing mail goes out from its own subdomain, so its sending reputation (complaints,
+// unsubscribes) stays apart from the backend's transactional mail on powerinterviewai.com.
+const DEFAULT_FROM_ADDRESS = "noreply@marketing.powerinterviewai.com";
 const DEFAULT_FROM_NAME = "Power Interview AI Team";
 const DEFAULT_APP_NAME = "Power Interview AI";
 const DEFAULT_DELAY_MS = 1000;
