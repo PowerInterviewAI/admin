@@ -5,10 +5,11 @@ import { randomUUID } from "node:crypto";
 import type { EmailCampaignControl, EmailMessage } from "@/lib/schemas/email";
 import { renderEmailHtml } from "@/lib/email/template";
 import { COLLECTIONS, type Document, currentTimestampMs, getCollection, toObjectId } from "@/server/db";
-import { recordEmail } from "@/server/email/email-log";
+import { hasSentCampaignEmail, recordEmail } from "@/server/email/email-log";
 import {
   type EmailConfig,
   EmailSendError,
+  type SendResult,
   describeSendError,
   isTransientSendError,
   sendEmail,
@@ -250,7 +251,21 @@ async function runCampaign({
       // already show on the campaign's delivery row. Not awaited: the run's 300s budget is for
       // sending, and `startCampaign` settles every collected write before the work ends.
       const logOutcome = () => {
-        const logWrite = recordEmail({
+        // A replay delivered nothing. When an earlier run already logged this recipient as sent
+        // (it was superseded after the send), a second row would count one email twice. A replay
+        // with no such row (a lost answer earlier in this run) is the only record, so it is kept.
+        if (outcome.ok && outcome.replayed) {
+          logWrites.push(
+            hasSentCampaignEmail(campaignId, target.email).then((logged) =>
+              logged ? undefined : recordSent(),
+            ),
+          );
+          return;
+        }
+        logWrites.push(recordSent());
+      };
+      const recordSent = () =>
+        recordEmail({
           config,
           toEmail: target.email,
           toName: target.name,
@@ -261,8 +276,6 @@ async function runCampaign({
           error: outcome.ok ? null : (outcome.error ?? new Error("The send failed")),
           campaignId,
         });
-        logWrites.push(logWrite);
-      };
 
       if (outcome.ok) {
         sent += 1;
@@ -300,7 +313,9 @@ async function runCampaign({
   }
 }
 
-type SendOutcome = { ok: true; attempts: number } | { ok: false; attempts: number; error: unknown };
+type SendOutcome =
+  | { ok: true; attempts: number; replayed: boolean }
+  | { ok: false; attempts: number; error: unknown };
 
 /**
  * Retries only what `isTransientSendError` says could succeed on a second try. A validation error
@@ -314,7 +329,7 @@ type SendOutcome = { ok: true; attempts: number } | { ok: false; attempts: numbe
  * interrupted threshold and make a healthy run look dead.
  */
 async function sendWithRetry(
-  send: (signal: AbortSignal) => Promise<void>,
+  send: (signal: AbortSignal) => Promise<SendResult>,
   heartbeat: () => Promise<unknown>,
   timeoutMs: number,
 ): Promise<SendOutcome> {
@@ -330,8 +345,8 @@ async function sendWithRetry(
       }
     });
     try {
-      await withTimeout(send, timeoutMs);
-      return { ok: true, attempts: attempt };
+      const { replayed } = await withTimeout(send, timeoutMs);
+      return { ok: true, attempts: attempt, replayed };
     } catch (error) {
       if (attempt >= SEND_MAX_ATTEMPTS || !isTransientSendError(error)) {
         return { ok: false, attempts: attempt, error };
@@ -346,7 +361,10 @@ async function sendWithRetry(
  * (the idempotency key makes that safe) and `describeSendError` words as such. Raced as well, so
  * a send that ignored the signal still cannot hold the run.
  */
-async function withTimeout(send: (signal: AbortSignal) => Promise<void>, timeoutMs: number): Promise<void> {
+async function withTimeout(
+  send: (signal: AbortSignal) => Promise<SendResult>,
+  timeoutMs: number,
+): Promise<SendResult> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -356,7 +374,7 @@ async function withTimeout(send: (signal: AbortSignal) => Promise<void>, timeout
     }, timeoutMs);
   });
   try {
-    await Promise.race([send(controller.signal), timeout]);
+    return await Promise.race([send(controller.signal), timeout]);
   } finally {
     clearTimeout(timer);
   }

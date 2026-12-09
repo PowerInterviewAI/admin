@@ -38,13 +38,31 @@ export interface EmailLogEntry {
  */
 export function recordEmail(entry: EmailLogEntry): Promise<void> {
   // Never `unconfirmed` from here, even for a timeout that may have come after Resend accepted the
-  // message: a campaign send carries an idempotency key, so the Retry a `failed` row invites is
-  // replayed rather than sent twice. These rows say what the campaign's own delivery row says,
+  // message: a campaign send carries an idempotency key, so a Retry of a `failed` row within 24
+  // hours (how long Resend keeps a key) is replayed rather than sent twice. After that it can send
+  // again. These rows say what the campaign's own delivery row says,
   // which is also what its Retry acts on.
   const status: EmailLogStatus = entry.error === null ? "sent" : "failed";
   const now = currentTimestampMs();
 
   return insert(entry, status, now);
+}
+
+/**
+ * Whether this campaign already has a `sent` row for the address. Never rejects: on a read error it
+ * answers false, so the row is written (a duplicate row is better than a missing one).
+ */
+export async function hasSentCampaignEmail(campaignId: string, toEmail: string): Promise<boolean> {
+  try {
+    const row = await getCollection(COLLECTIONS.emailLogs).findOne(
+      { campaign_id: toObjectId(campaignId), to_email: toEmail, status: "sent" },
+      { projection: { _id: 1 } },
+    );
+    return row !== null;
+  } catch (error) {
+    console.error(`Could not check the email log for ${toEmail}`, error);
+    return false;
+  }
 }
 
 async function insert(entry: EmailLogEntry, status: EmailLogStatus, now: number): Promise<void> {

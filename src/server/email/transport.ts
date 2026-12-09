@@ -214,6 +214,15 @@ export interface SendEmailArgs {
  * The recipient is the bare address: it is one plain address already (see `user.ts`), and the
  * greeting inside the body is where the name goes.
  */
+/**
+ * `replayed` is true when Resend answered from an earlier success under the same idempotency key
+ * (its `idempotent-replayed` header, or the changed-body 409 above): nothing was delivered by this
+ * call, because the recipient already had the email.
+ */
+export interface SendResult {
+  replayed: boolean;
+}
+
 export async function sendEmail({
   config,
   toEmail,
@@ -221,7 +230,7 @@ export async function sendEmail({
   html,
   idempotencyKey,
   signal,
-}: SendEmailArgs): Promise<void> {
+}: SendEmailArgs): Promise<SendResult> {
   const headers: Record<string, string> = {};
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey.slice(0, MAX_IDEMPOTENCY_KEY_LENGTH);
 
@@ -246,11 +255,14 @@ export async function sendEmail({
     // Resend keeps only successful requests under a key, so this 409 means an earlier send under
     // the same key went out and the body has changed since (the sender or app name, the template,
     // the footer's year). The recipient already has the email; sending again would duplicate it.
-    if (idempotencyKey && error.status === 409 && error.code === "invalid_idempotent_request") return;
+    if (idempotencyKey && error.status === 409 && error.code === "invalid_idempotent_request") {
+      return { replayed: true };
+    }
     throw error;
   }
   // Drained so the connection goes back to the pool; the email id is not used.
   await response.text().catch(() => "");
+  return { replayed: response.headers.get("idempotent-replayed") === "true" };
 }
 
 /**

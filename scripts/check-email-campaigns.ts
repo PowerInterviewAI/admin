@@ -94,6 +94,7 @@ const server = http.createServer((req, res) => {
       if (succeededKeys.get(idemKey) !== raw) {
         return fail(409, "invalid_idempotent_request", "Same idempotency key used with a different request payload");
       }
+      res.setHeader("idempotent-replayed", "true");
       return reply(200, { id: `replayed-${idemKey}` });
     }
     if (idemKey && inFlightKeys.has(idemKey)) {
@@ -450,6 +451,39 @@ async function main() {
   doc = await waitDone(stallId);
   check("rows", rowsOf(doc), ["stall:sent:2", "lost-answer:sent:2", "after-stall:sent:1"]);
   check("a retry after a lost answer is replayed, not sent twice", stallEmails.map((e) => delivered.get(e) ?? 0), [1, 1, 1]);
+  const stallLog = async () => (await waitForLogRows(stallId, 3)).slice().sort();
+  check(
+    "a lost answer replayed within the run still gets its one log row",
+    await stallLog(),
+    ["after-stall:sent:campaign", "lost-answer:sent:campaign", "stall:sent:campaign"],
+  );
+  // The same rows sent again by a later run, as when a run is superseded after its sends went
+  // out: Resend replays every one, and the log already has them, so no row is added.
+  const againRun = newRunId();
+  await collection().updateOne(
+    { _id: toObjectId(stallId) },
+    {
+      $set: {
+        status: "sending",
+        run_id: againRun,
+        ...Object.fromEntries(stallEmails.map((_, index) => [`recipients.${index}.status`, "pending"])),
+      },
+    },
+  );
+  startCampaign({
+    campaignId: stallId,
+    message: { subject: "Selftest", body: "<p>hi</p>", template: "info" },
+    targets: stallEmails.map((email, index) => ({ index, email, name: email.split("@")[0]! })),
+    config,
+    initialSent: 0,
+    initialFailed: 0,
+    runId: againRun,
+    attemptTimeoutMs: 1000,
+  });
+  await waitDone(stallId);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  check("a later run's replays deliver nothing", stallEmails.map((e) => delivered.get(e) ?? 0), [1, 1, 1]);
+  check("and add no second log row", (await logRows(stallId)).length, 3);
 
   console.log("\n== 11. error classification and key checks ==");
   check(
