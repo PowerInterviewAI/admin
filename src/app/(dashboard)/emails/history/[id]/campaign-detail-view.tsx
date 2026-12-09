@@ -174,8 +174,19 @@ function CampaignTabs({
         body: campaign.body,
         template: campaign.template,
         year: campaign.created_at ? new Date(campaign.created_at).getFullYear() : year,
+        // The address the campaign was sent with, not today's setting; older campaigns stored none
+        // and fall back to the support inbox they went out with.
+        supportEmail: campaign.reply_to || undefined,
       }),
-    [appName, campaign.subject, campaign.body, campaign.template, campaign.created_at, year],
+    [
+      appName,
+      campaign.subject,
+      campaign.body,
+      campaign.template,
+      campaign.created_at,
+      campaign.reply_to,
+      year,
+    ],
   );
 
   return (

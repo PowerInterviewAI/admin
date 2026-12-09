@@ -249,6 +249,7 @@ async function createCampaign(
       failed_count: 0,
       from_email: config.fromAddress,
       from_name: config.fromName,
+      reply_to: config.replyTo,
       finished_at: null,
       error: null,
       recipients: recipients.map((recipient) => ({

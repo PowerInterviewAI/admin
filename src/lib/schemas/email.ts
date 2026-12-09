@@ -123,6 +123,11 @@ export const emailCampaignSchema = timestampsSchema.extend({
   failed_count: z.number().int().default(0),
   from_email: z.string().default(""),
   from_name: z.string().default(""),
+  /**
+   * The Reply-To the campaign was created with, which the footer's Support link also showed. Empty
+   * on a campaign from before it was stored; those went out with the support inbox.
+   */
+  reply_to: z.string().default(""),
   finished_at: z.number().int().nullish().default(null),
   error: z.string().nullish().default(null),
   /** How many times an admin re-ran the unsent rows. */
