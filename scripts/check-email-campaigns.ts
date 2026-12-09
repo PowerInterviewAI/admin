@@ -587,6 +587,47 @@ async function main() {
     ["sent", config.fromAddress],
   ]);
 
+  // A row whose last attempt was a rate limit: an earlier attempt in that run may have been the one
+  // accepted (a timeout before the 429), so it is copied.
+  const limitedRun = newRunId();
+  const limitedId = await insertCampaign([{ email: "limited@t.test" }], { run_id: limitedRun });
+  succeededKeys.set(`campaign/${limitedId}/0`, JSON.stringify({ earlier: true }));
+  await getDb().collection("email_logs").insertOne({
+    from_email: "limited-sender@example.test",
+    from_name: "Limited",
+    to_email: "limited@t.test",
+    to_name: "limited",
+    subject: "Selftest",
+    email_type: "info",
+    content: "<p>limited</p>",
+    content_length: 14,
+    content_truncated: false,
+    status: "failed",
+    error: "Resend refused the email (429 rate_limit_exceeded): Too many requests",
+    source: "campaign",
+    campaign_id: toObjectId(limitedId),
+    created_at: currentTimestampMs() - 60_000,
+    updated_at: currentTimestampMs() - 60_000,
+  });
+  startCampaign({
+    campaignId: limitedId,
+    message: { subject: "Selftest", body: "<p>hi</p>", template: "info" },
+    targets: [{ index: 0, email: "limited@t.test", name: "limited" }],
+    config,
+    initialSent: 0,
+    initialFailed: 0,
+    runId: limitedRun,
+    attemptTimeoutMs: 1000,
+  });
+  await waitDone(limitedId);
+  const limitedRows = (await waitForLogRows(limitedId, 2).then(() =>
+    getDb().collection("email_logs").find({ campaign_id: toObjectId(limitedId) }).sort({ created_at: 1 }).toArray()
+  )).map((row) => [row.status, row.from_email]);
+  check("a row ending in a retryable answer is copied", limitedRows, [
+    ["failed", "limited-sender@example.test"],
+    ["sent", "limited-sender@example.test"],
+  ]);
+
   console.log("\n== 11. error classification and key checks ==");
   check(
     "transient: no answer, rate limit, 5xx, idempotent request in progress",

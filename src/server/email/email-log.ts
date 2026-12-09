@@ -6,7 +6,12 @@ import {
   type EmailLogStatus,
 } from "@/lib/schemas/email-log";
 import { COLLECTIONS, currentTimestampMs, getCollection, toObjectId } from "@/server/db";
-import { type EmailConfig, describeSendError } from "@/server/email/transport";
+import {
+  type EmailConfig,
+  EmailSendError,
+  describeSendError,
+  isTransientSendError,
+} from "@/server/email/transport";
 
 export interface EmailLogEntry {
   config: EmailConfig;
@@ -50,11 +55,12 @@ export function recordEmail(entry: EmailLogEntry): Promise<void> {
 
 /**
  * Logs a changed-body replay as sent with what was actually delivered: the envelope and content of
- * this recipient's latest earlier row in the campaign, when that row is a failure Resend never
- * answered (a timeout or network error, the only kind it may have accepted). Resolves false,
- * writing nothing, when there is no such row: none at all (the run died before writing one), or a
- * latest row Resend answered, which cannot be the accepted attempt. The caller then logs it as it
- * would any send. Never rejects.
+ * this recipient's latest earlier row in the campaign, when that row's run may have had an attempt
+ * Resend accepted. A row records only its run's last attempt, so a retryable last error (a 429, a
+ * 5xx, a concurrent-request 409, no answer at all) can follow an accepted attempt whose answer was
+ * lost; only a final refusal is the run's one attempt (final refusals are not retried), and it was
+ * not accepted. Resolves false, writing nothing, when there is no earlier row (the run died before
+ * writing one) or it is a final refusal; the caller then logs it as it would any send. Never rejects.
  */
 export async function recordReplayFromEarlier(campaignId: string, toEmail: string): Promise<boolean> {
   try {
@@ -63,7 +69,7 @@ export async function recordReplayFromEarlier(campaignId: string, toEmail: strin
       { campaign_id: toObjectId(campaignId), to_email: toEmail },
       { sort: { created_at: -1 } },
     );
-    if (!earlier || earlier.status !== "failed" || ANSWERED_ERROR.test(String(earlier.error ?? ""))) {
+    if (!earlier || earlier.status !== "failed" || isFinalRefusal(String(earlier.error ?? ""))) {
       return false;
     }
     const now = currentTimestampMs();
@@ -78,7 +84,14 @@ export async function recordReplayFromEarlier(campaignId: string, toEmail: strin
 }
 
 /** How `describeSendError` words a failure Resend answered: a refusal, or a rejected key. */
-const ANSWERED_ERROR = /^Resend (refused the email|rejected the API key) \(/;
+const ANSWERED_ERROR = /^Resend (?:refused the email|rejected the API key) \((\d{3}) ([a-z_]+)\)/;
+
+/** Whether a logged error is an answer the runner does not retry, read back from its wording. */
+function isFinalRefusal(error: string): boolean {
+  const match = ANSWERED_ERROR.exec(error);
+  if (!match) return false;
+  return !isTransientSendError(new EmailSendError(error, Number(match[1]), match[2]!));
+}
 
 /**
  * Whether this campaign already has a `sent` row for the address. Never rejects: on a read error it
