@@ -44,6 +44,7 @@ const sendAttempts = new Map<string, number>();
 const delivered = new Map<string, number>();
 // Each successful key, with the body it succeeded with: Resend refuses the same key with another body.
 const replyTos = new Set<string>();
+const replyToByAddr = new Map<string, string>();
 const succeededKeys = new Map<string, string>();
 const inFlightKeys = new Set<string>();
 
@@ -89,6 +90,7 @@ const server = http.createServer((req, res) => {
     const body = JSON.parse(raw) as { to: string[]; from: string; subject: string; html: string; reply_to?: string[] };
     const addr = body.to[0] ?? "";
     replyTos.add(JSON.stringify(body.reply_to ?? null));
+    replyToByAddr.set(addr, JSON.stringify(body.reply_to ?? null));
     const key = req.headers["idempotency-key"];
     const idemKey = typeof key === "string" ? key : null;
     if (idemKey && succeededKeys.has(idemKey)) {
@@ -261,6 +263,8 @@ async function main() {
   script.set("bounce@t.test", [200]);
   script.set("down@t.test", [200]);
   sendAttempts.clear();
+  // The campaign was created with another Reply-To than the setting now: a Retry keeps the stored one.
+  await collection().updateOne({ _id: toObjectId(id) }, { $set: { reply_to: "stored@example.test" } });
   const [a, b] = await Promise.all([retryCampaign(id, config), retryCampaign(id, config)]);
   check("exactly one of two concurrent retries claims the run", [a.ok, b.ok].filter(Boolean).length, 1);
   const loser = a.ok ? b : a;
@@ -289,6 +293,12 @@ async function main() {
     "bounce:sent:campaign",
     "down:sent:campaign",
   ]);
+
+  check(
+    "a retry sends with the Reply-To the campaign was created with",
+    ["bounce@t.test", "down@t.test"].map((e) => replyToByAddr.get(e)),
+    [JSON.stringify(["stored@example.test"]), JSON.stringify(["stored@example.test"])],
+  );
 
   const again = await retryCampaign(id, config);
   check("retry on a fully sent campaign is refused", again.ok ? "ok" : again.error, "Every recipient of this campaign was already reached");
@@ -549,7 +559,11 @@ async function main() {
     "network",
   );
 
-  check("every send carried the support inbox as Reply-To", [...replyTos], [JSON.stringify(["support@example.test"])]);
+  check(
+    "every other send carried the configured Reply-To",
+    [...replyTos].filter((r) => r !== JSON.stringify(["stored@example.test"])),
+    [JSON.stringify(["support@example.test"])],
+  );
 
   console.log(`\n${failures === 0 ? "ALL PASSED" : `${failures} FAILED`}`);
 }

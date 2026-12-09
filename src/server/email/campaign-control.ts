@@ -141,7 +141,15 @@ async function claimAndStart({
     campaignId: campaign._id,
     message: { subject: campaign.subject, body: campaign.body, template: campaign.template },
     targets,
-    config,
+    // Retry and Resume keep the envelope the campaign was created with, so every recipient gets the
+    // sender and Reply-To the campaign page shows, whatever the environment says today. A campaign
+    // from before these were stored falls back to the current setting.
+    config: {
+      ...config,
+      fromAddress: campaign.from_email || config.fromAddress,
+      fromName: campaign.from_name || config.fromName,
+      replyTo: campaign.reply_to || config.replyTo,
+    },
     initialSent: campaign.sent_count,
     initialFailed,
     runId,
