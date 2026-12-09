@@ -142,14 +142,17 @@ async function claimAndStart({
     message: { subject: campaign.subject, body: campaign.body, template: campaign.template },
     targets,
     // Retry and Resume keep the envelope the campaign was created with, so every recipient gets the
-    // sender and Reply-To the campaign page shows, whatever the environment says today. A campaign
-    // from before these were stored falls back to the current setting.
-    config: {
-      ...config,
-      fromAddress: campaign.from_email || config.fromAddress,
-      fromName: campaign.from_name || config.fromName,
-      replyTo: campaign.reply_to || config.replyTo,
-    },
+    // sender and Reply-To the campaign page shows, whatever the environment says today. Only a
+    // campaign that stored a Reply-To has a whole envelope to keep: an older one stored the sender
+    // it had then (noreply@vectorleappulse.xyz, no longer verified), so it sends as configured now.
+    config: campaign.reply_to
+      ? {
+          ...config,
+          fromAddress: campaign.from_email || config.fromAddress,
+          fromName: campaign.from_name || config.fromName,
+          replyTo: campaign.reply_to,
+        }
+      : config,
     initialSent: campaign.sent_count,
     initialFailed,
     runId,

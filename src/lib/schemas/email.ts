@@ -124,8 +124,10 @@ export const emailCampaignSchema = timestampsSchema.extend({
   from_email: z.string().default(""),
   from_name: z.string().default(""),
   /**
-   * The Reply-To the campaign was created with, which the footer's Support link also showed. Empty
-   * on a campaign from before it was stored; those went out with the support inbox.
+   * The Reply-To the campaign was created with, which the footer's Support link also showed. Its
+   * presence marks a campaign whose envelope (with `from_email`/`from_name`) Retry and Resume keep.
+   * Empty on a campaign from before it was stored: those had no Reply-To and the old contact address
+   * in their footer, and a re-run sends them as currently configured.
    */
   reply_to: z.string().default(""),
   finished_at: z.number().int().nullish().default(null),

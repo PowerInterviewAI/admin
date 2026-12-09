@@ -174,8 +174,9 @@ function CampaignTabs({
         body: campaign.body,
         template: campaign.template,
         year: campaign.created_at ? new Date(campaign.created_at).getFullYear() : year,
-        // The address the campaign was sent with, not today's setting; older campaigns stored none
-        // and fall back to the support inbox they went out with.
+        // The address the campaign was sent with, not today's setting. A campaign from before it was
+        // stored is shown with today's support inbox: like the rest of this preview it is
+        // re-rendered through the current layout, not a copy of the bytes that went out.
         supportEmail: campaign.reply_to || undefined,
       }),
     [
