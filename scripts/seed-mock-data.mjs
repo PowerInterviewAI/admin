@@ -1195,7 +1195,7 @@ async function main() {
 
   // -- email campaigns -----------------------------------------------------
 
-  const FROM_EMAIL = "noreply@vectorleappulse.xyz";
+  const FROM_EMAIL = "noreply@powerinterviewai.com";
   const FROM_NAME = "Power Interview AI Team";
   const greeting = (username) => username.charAt(0).toUpperCase() + username.slice(1).toLowerCase();
 
