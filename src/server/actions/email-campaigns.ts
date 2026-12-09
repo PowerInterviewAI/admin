@@ -89,6 +89,7 @@ export async function sendTestEmail(input: unknown): Promise<ActionResult> {
       body,
       template,
       year: new Date().getFullYear(),
+      supportEmail: config.replyTo,
     });
   } catch (renderError) {
     // Nothing left, so there is nothing to log; the admin still gets a message, not a digest.

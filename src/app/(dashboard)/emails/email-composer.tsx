@@ -659,8 +659,9 @@ function PreviewPane({
         body: message.body,
         template,
         year,
+        supportEmail: replyTo,
       }),
-    [appName, message.subject, message.body, template, year],
+    [appName, message.subject, message.body, template, year, replyTo],
   );
 
   // Derived from the same debounced snapshot as `html`, so scanning the body costs one pass per

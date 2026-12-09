@@ -47,6 +47,11 @@ export interface RenderEmailOptions {
   template: EmailTemplate;
   /** Copyright year in the footer. Passed in so a server render and a client preview agree. */
   year: number;
+  /**
+   * The footer's Support link: the send's Reply-To (`EMAIL_REPLY_TO`), so the two always agree, as
+   * they do in backend's footer. Defaults to the support inbox.
+   */
+  supportEmail?: string;
 }
 
 /** Matches Jinja's `select_autoescape(["html"])` output, including the numeric quote entities. */
@@ -72,6 +77,7 @@ export function renderEmailHtml({
   body,
   template,
   year,
+  supportEmail = SUPPORT_EMAIL,
 }: RenderEmailOptions): string {
   const accent = EMAIL_ACCENTS[template];
   // Jinja's `default()` only fires on an undefined variable, but the composer can hold an empty
@@ -154,7 +160,7 @@ export function renderEmailHtml({
                             <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.5; color: #59636e;">
                                 <a href="${SITE_URL}"
                                     style="color: #0969da; text-decoration: none;">Website</a> &middot;
-                                <a href="mailto:${SUPPORT_EMAIL}"
+                                <a href="mailto:${escapeHtml(supportEmail)}"
                                     style="color: #0969da; text-decoration: none;">Support</a> &middot;
                                 <a href="https://github.com/PowerInterviewAI/client-app"
                                     style="color: #0969da; text-decoration: none;">GitHub</a> &middot;

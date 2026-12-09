@@ -226,6 +226,7 @@ async function runCampaign({
         body: message.body,
         template: message.template,
         year,
+        supportEmail: config.replyTo,
       });
 
       const outcome = await sendWithRetry(
