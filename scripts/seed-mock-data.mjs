@@ -1269,15 +1269,18 @@ async function main() {
 
     // The last campaign is a run whose process went away mid-send: still `sending`, heartbeat
     // long stale, most of its recipients never written. That is what interrupted looks like.
+    // The failed one crashed after six sends (its error below): the rest were never reached.
     const reached = spec.status === "sending"
       ? Math.floor(recipients.length * 0.42)
-      : recipients.length;
+      : spec.status === "failed"
+        ? 6
+        : recipients.length;
 
     let sent = 0;
     let failed = 0;
     for (const [index, recipient] of recipients.entries()) {
       if (index >= reached) break;
-      const bounced = spec.status === "failed" ? index >= 6 : chance(0.022);
+      const bounced = spec.status === "failed" ? false : chance(0.022);
       if (bounced) {
         recipient.status = "failed";
         recipient.error = pick(SEND_ERRORS);

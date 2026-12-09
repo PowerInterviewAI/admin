@@ -546,6 +546,47 @@ async function main() {
     ["sent", "earlier-sender@example.test", "<p>earlier</p>"],
   ]);
 
+  // The latest earlier row is a refusal: Resend answered it, so it is not the accepted attempt and
+  // is not copied; the replay is logged with this run's envelope.
+  const refusedRun = newRunId();
+  const refusedId = await insertCampaign([{ email: "refused-before@t.test" }], { run_id: refusedRun });
+  succeededKeys.set(`campaign/${refusedId}/0`, JSON.stringify({ earlier: true }));
+  await getDb().collection("email_logs").insertOne({
+    from_email: "refused-sender@example.test",
+    from_name: "Refused",
+    to_email: "refused-before@t.test",
+    to_name: "refused-before",
+    subject: "Selftest",
+    email_type: "info",
+    content: "<p>refused</p>",
+    content_length: 14,
+    content_truncated: false,
+    status: "failed",
+    error: "Resend refused the email (403 validation_error): domain not verified",
+    source: "campaign",
+    campaign_id: toObjectId(refusedId),
+    created_at: currentTimestampMs() - 60_000,
+    updated_at: currentTimestampMs() - 60_000,
+  });
+  startCampaign({
+    campaignId: refusedId,
+    message: { subject: "Selftest", body: "<p>hi</p>", template: "info" },
+    targets: [{ index: 0, email: "refused-before@t.test", name: "refused-before" }],
+    config,
+    initialSent: 0,
+    initialFailed: 0,
+    runId: refusedRun,
+    attemptTimeoutMs: 1000,
+  });
+  await waitDone(refusedId);
+  const refusedRows = (await waitForLogRows(refusedId, 2).then(() =>
+    getDb().collection("email_logs").find({ campaign_id: toObjectId(refusedId) }).sort({ created_at: 1 }).toArray()
+  )).map((row) => [row.status, row.from_email]);
+  check("a refused earlier row is not copied as the delivered one", refusedRows, [
+    ["failed", "refused-sender@example.test"],
+    ["sent", config.fromAddress],
+  ]);
+
   console.log("\n== 11. error classification and key checks ==");
   check(
     "transient: no answer, rate limit, 5xx, idempotent request in progress",
