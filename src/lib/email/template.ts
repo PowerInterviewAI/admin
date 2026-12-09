@@ -153,7 +153,7 @@ export function renderEmailHtml({
                             <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.5; color: #59636e;">
                                 <a href="https://powerinterviewai.com"
                                     style="color: #0969da; text-decoration: none;">Website</a> &middot;
-                                <a href="mailto:team@vectorleappulse.xyz"
+                                <a href="mailto:support@powerinterviewai.com"
                                     style="color: #0969da; text-decoration: none;">Support</a> &middot;
                                 <a href="https://github.com/PowerInterviewAI/client-app"
                                     style="color: #0969da; text-decoration: none;">GitHub</a> &middot;
