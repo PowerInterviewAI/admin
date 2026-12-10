@@ -72,6 +72,9 @@ export function CampaignDetailView({
     const result = await retryEmailCampaign(campaign._id);
     if (!result.ok) {
       toast.error(result.error);
+      // A refusal can still have changed the campaign (malformed rows recounted, so Retry is no
+      // longer offered for them), and nothing polls a campaign that is not live.
+      router.refresh();
       return false;
     }
     const count = campaignUnsentCount(result.data);

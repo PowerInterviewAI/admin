@@ -278,6 +278,10 @@ export function EmailComposer({
     const result = await retryEmailCampaign(campaignId);
     if (!result.ok) {
       toast.error(result.error);
+      // A refusal can still have changed the campaign (malformed rows recounted, so Retry is no
+      // longer offered for them): read it again rather than keep offering the button.
+      const fresh = await getCampaignProgress(campaignId);
+      if (fresh.ok) setProgress(fresh.data);
       return false;
     }
     setProgress(result.data);

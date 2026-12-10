@@ -252,21 +252,22 @@ async function runCampaign({
           malformed_count: malformed,
           updated_at: currentTimestampMs(),
         };
-        await write(update).finally(() => {
-          logWrites.push(
-            recordEmail({
-              config,
-              toEmail: target.email,
-              toName: target.name,
-              subject: message.subject,
-              html,
-              emailType: message.template,
-              source: "campaign",
-              error: new Error(MALFORMED_RECIPIENT_ERROR),
-              campaignId,
-            }),
-          );
-        });
+        // Logged only once the row is written: unlike a send, nothing happened that a superseded
+        // run must still record, and the run that superseded it settles the row and logs it.
+        await write(update);
+        logWrites.push(
+          recordEmail({
+            config,
+            toEmail: target.email,
+            toName: target.name,
+            subject: message.subject,
+            html,
+            emailType: message.template,
+            source: "campaign",
+            error: new Error(MALFORMED_RECIPIENT_ERROR),
+            campaignId,
+          }),
+        );
         continue;
       }
 
