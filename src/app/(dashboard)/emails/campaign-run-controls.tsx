@@ -40,6 +40,7 @@ interface ControllableCampaign {
   control: EmailCampaignControl | null;
   total: number;
   sent_count: number;
+  malformed_count: number;
 }
 
 type Operation = "pause" | "resume" | "stop";

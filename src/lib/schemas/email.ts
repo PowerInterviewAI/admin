@@ -121,6 +121,11 @@ export const emailCampaignSchema = timestampsSchema.extend({
   total: z.number().int().default(0),
   sent_count: z.number().int().default(0),
   failed_count: z.number().int().default(0),
+  /**
+   * Of `failed_count`, the rows failed because the address is malformed (never sent, never
+   * retried). 0 on a campaign from before it was counted, whose rows were all mailable when written.
+   */
+  malformed_count: z.number().int().default(0),
   from_email: z.string().default(""),
   from_name: z.string().default(""),
   /**
@@ -153,6 +158,8 @@ export interface EmailCampaignProgress {
   total: number;
   sent_count: number;
   failed_count: number;
+  /** Of `failed_count`, the malformed addresses no retry will send to. */
+  malformed_count: number;
   error: string | null;
   /**
    * The heartbeat this reading was taken at. A retry turns a finished campaign back into a live
@@ -214,10 +221,27 @@ export function isCampaignLive(campaign: {
 /**
  * Rows a retry would send to: everything not yet delivered. Failed rows are the obvious half; a
  * row still `pending` on a campaign that is no longer live belongs to an interrupted run and was
- * never contacted at all.
+ * never contacted at all. A row failed for a malformed address is not counted: no retry sends it.
  */
-export function campaignUnsentCount(campaign: { total: number; sent_count: number }): number {
-  return Math.max(0, campaign.total - campaign.sent_count);
+export function campaignUnsentCount(campaign: {
+  total: number;
+  sent_count: number;
+  malformed_count: number;
+}): number {
+  return Math.max(0, campaign.total - campaign.sent_count - campaign.malformed_count);
+}
+
+/** Of the rows a retry would send to, the ones that failed (the rest were never contacted). */
+export function campaignRetryableFailedCount(campaign: {
+  total: number;
+  sent_count: number;
+  failed_count: number;
+  malformed_count: number;
+}): number {
+  return Math.min(
+    Math.max(0, campaign.failed_count - campaign.malformed_count),
+    campaignUnsentCount(campaign),
+  );
 }
 
 /** A paused campaign offers Resume instead, which continues the run rather than re-sending failures. */
@@ -226,6 +250,7 @@ export function canRetryCampaign(campaign: {
   interrupted: boolean;
   total: number;
   sent_count: number;
+  malformed_count: number;
 }): boolean {
   return (
     !isCampaignLive(campaign) && campaign.status !== "paused" && campaignUnsentCount(campaign) > 0

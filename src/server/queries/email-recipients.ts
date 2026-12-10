@@ -41,28 +41,26 @@ function toRecipient(doc: Document): EmailRecipient {
  *
  * The send path deduplicates by address, so counting documents would promise an admin more
  * messages than the run delivers: the confirmation dialog and its duration estimate would both
- * overstate, and the progress bar would then top out below the number they agreed to. Grouping in
- * the database keeps that honest without pulling every user document into memory to count it.
+ * overstate, and the progress bar would then top out below the number they agreed to.
  *
- * The `$toLower`/`$trim` pair has to match `dedupeByEmail`'s key exactly, or the two disagree
- * again in the other direction. Each group brings back its stored spellings, because the send
- * drops a malformed address before it dedupes (`getAllMailableUsers`): a group counts when any of
- * its spellings is not malformed, which is exactly when the send keeps one of them.
+ * Computed the way the send computes it: drop malformed addresses, then dedupe on
+ * `dedupeByEmail`'s key. The database only collapses identical strings first, so what comes back
+ * is the distinct stored spellings rather than every user document. Mongo's `$trim` and `$toLower`
+ * are not used for the key: they leave U+3000 and non-ASCII capitals alone where JavaScript's
+ * `trim` and `toLowerCase` do not, which counted one inbox twice.
  */
 export async function countMailableUsers(): Promise<number> {
-  const groups = await getCollection(COLLECTIONS.users)
-    .aggregate<{ emails: unknown[] }>([
-      { $match: MAILABLE },
-      {
-        $group: {
-          _id: { $toLower: { $trim: { input: "$email" } } },
-          emails: { $addToSet: "$email" },
-        },
-      },
-    ])
+  const spellings = await getCollection(COLLECTIONS.users)
+    .aggregate<{ _id: unknown }>([{ $match: MAILABLE }, { $group: { _id: "$email" } }])
     .toArray();
 
-  return groups.filter(({ emails }) => emails.some((email) => !isMalformedEmail(email))).length;
+  const keys = new Set<string>();
+  for (const { _id: email } of spellings) {
+    if (typeof email !== "string" || isMalformedEmail(email)) continue;
+    const key = emailKey(email);
+    if (key) keys.add(key);
+  }
+  return keys.size;
 }
 
 /**
@@ -140,9 +138,14 @@ export async function getAllMailableUsers(): Promise<EmailRecipient[]> {
 export function dedupeByEmail(recipients: EmailRecipient[]): EmailRecipient[] {
   const seen = new Set<string>();
   return recipients.filter((recipient) => {
-    const key = recipient.email.trim().toLowerCase();
+    const key = emailKey(recipient.email);
     if (!key || seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+}
+
+/** One inbox's key for deduplication, shared by the send list and the count so they agree. */
+function emailKey(email: string): string {
+  return email.trim().toLowerCase();
 }

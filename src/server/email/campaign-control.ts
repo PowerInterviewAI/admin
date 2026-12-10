@@ -65,6 +65,7 @@ function progressOf(campaign: EmailCampaign, interrupted: boolean): EmailCampaig
     total: campaign.total,
     sent_count: campaign.sent_count,
     failed_count: campaign.failed_count,
+    malformed_count: campaign.malformed_count,
     error: campaign.error,
     updated_at: campaign.updated_at,
     control: campaign.control,
@@ -105,10 +106,14 @@ async function claimAndStart({
   config: EmailConfig;
   schedule: CampaignScheduler | undefined;
 }): Promise<ActionData<EmailCampaignProgress>> {
-  try {
-    await verifyTransport(config);
-  } catch (error) {
-    return failed(describeSendError(error));
+  // Skipped when every row is malformed: the run settles those without a request, so checking the
+  // key would be the only call to Resend it made.
+  if (!targets.every((target) => isMalformedEmail(target.email))) {
+    try {
+      await verifyTransport(config);
+    } catch (error) {
+      return failed(describeSendError(error));
+    }
   }
 
   const now = currentTimestampMs();
@@ -151,6 +156,7 @@ async function claimAndStart({
     config,
     initialSent: campaign.sent_count,
     initialFailed,
+    initialMalformed: campaign.malformed_count,
     runId,
     schedule,
   });
@@ -162,6 +168,7 @@ async function claimAndStart({
     total: campaign.total,
     sent_count: campaign.sent_count,
     failed_count: initialFailed,
+    malformed_count: campaign.malformed_count,
     error: null,
     updated_at: now,
     control: null,
@@ -178,6 +185,8 @@ function targetsWhere(
       : [],
   );
 }
+
+const NO_VALID_ADDRESS_LEFT = "The recipients not yet reached have no valid email address";
 
 /**
  * Re-runs every row of a finished, stopped, or interrupted campaign that was not delivered: failed
@@ -203,6 +212,7 @@ export async function retryCampaign(
       return failed("This campaign is still sending");
     }
     if (campaign.status === "paused") return failed("This campaign is paused. Resume it instead.");
+    if (campaign.sent_count < campaign.total) return failed(NO_VALID_ADDRESS_LEFT);
     return failed("Every recipient of this campaign was already reached");
   }
 
@@ -217,7 +227,7 @@ export async function retryCampaign(
   if (targets.length === 0) {
     return failed(
       unsent.length > 0
-        ? "The recipients not yet reached have no valid email address"
+        ? NO_VALID_ADDRESS_LEFT
         : "Every recipient of this campaign was already reached",
     );
   }

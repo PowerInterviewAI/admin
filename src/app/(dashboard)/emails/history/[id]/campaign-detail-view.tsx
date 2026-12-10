@@ -14,6 +14,7 @@ import { formatDate, formatNumber } from "@/lib/format";
 import {
   type EmailCampaignRow,
   type EmailDelivery,
+  campaignRetryableFailedCount,
   campaignUnsentCount,
   canRetryCampaign,
 } from "@/lib/schemas/email";
@@ -73,13 +74,13 @@ export function CampaignDetailView({
       toast.error(result.error);
       return false;
     }
-    const count = result.data.total - result.data.sent_count;
+    const count = campaignUnsentCount(result.data);
     toast.success(`Retrying ${formatNumber(count)} ${count === 1 ? "recipient" : "recipients"}`);
     router.refresh();
     return true;
   };
 
-  const notSent = campaignUnsentCount(campaign) - Math.min(campaign.failed_count, campaignUnsentCount(campaign));
+  const notSent = campaignUnsentCount(campaign) - campaignRetryableFailedCount(campaign);
 
   return (
     <div className="flex flex-col gap-4">

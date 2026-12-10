@@ -21,6 +21,7 @@ import {
   stopCampaign,
 } from "../src/server/email/campaign-control";
 import { isMalformedEmail } from "../src/lib/email/address";
+import { campaignUnsentCount, canRetryCampaign } from "../src/lib/schemas/email";
 import { MALFORMED_RECIPIENT_ERROR, newRunId, startCampaign } from "../src/server/email/campaign-runner";
 import {
   countMailableUsers,
@@ -69,7 +70,11 @@ const ERROR_NAMES: Record<number, string> = {
   500: "internal_server_error",
 };
 
+// Every request that reached the fake API, sends and key checks alike.
+let apiRequests = 0;
+
 const server = http.createServer((req, res) => {
+  apiRequests += 1;
   const reply = (status: number, body: unknown) => {
     res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(body));
@@ -751,15 +756,38 @@ async function main() {
     (doc.recipients as { error: string | null }[]).map((r) => r.error),
     [null, MALFORMED_RECIPIENT_ERROR, MALFORMED_RECIPIENT_ERROR],
   );
-  check("counters", [doc.status, doc.sent_count, doc.failed_count], ["completed", 1, 2]);
+  check("counters", [doc.status, doc.sent_count, doc.failed_count, doc.malformed_count], ["completed", 1, 2, 2]);
+  const settled = {
+    status: "completed" as const,
+    interrupted: false,
+    total: Number(doc.total),
+    sent_count: Number(doc.sent_count),
+    malformed_count: Number(doc.malformed_count),
+  };
+  check("nothing is left to retry, so Retry is not offered", [campaignUnsentCount(settled), canRetryCampaign(settled)], [0, false]);
   check("Resend saw only the real address", malformedEmails.map((e) => sendAttempts.get(e) ?? 0), [1, 0, 0]);
   check("each still has a log row", (await waitForLogRows(malformedId, 3)).length, 3);
-  const attemptsBeforeRetry = [...sendAttempts.values()].reduce((a, b) => a + b, 0);
+  const requestsBeforeRetry = apiRequests;
   const malformedRetry = await retryCampaign(malformedId, config);
   check(
     "a retry with only malformed rows left is refused before any request",
-    [malformedRetry.ok ? "ok" : malformedRetry.error, [...sendAttempts.values()].reduce((a, b) => a + b, 0)],
-    ["The recipients not yet reached have no valid email address", attemptsBeforeRetry],
+    [malformedRetry.ok ? "ok" : malformedRetry.error, apiRequests - requestsBeforeRetry],
+    ["The recipients not yet reached have no valid email address", 0],
+  );
+
+  // An interrupted older campaign whose only unsent rows are malformed and still pending: the retry
+  // settles them as failed without a single request, the key check included.
+  const pendingOnlyId = await insertCampaign(
+    [{ email: "done@t.test", status: "sent" }, { email: "x@localhost" }, { email: "y@t.test,z@t.test" }],
+    { run_id: newRunId(), updated_at: 1 },
+  );
+  const requestsBeforePending = apiRequests;
+  const pendingRetry = await retryCampaign(pendingOnlyId, config);
+  doc = await waitDone(pendingOnlyId);
+  check(
+    "pending malformed rows are settled with no request",
+    [pendingRetry.ok, rowsOf(doc), doc.malformed_count, apiRequests - requestsBeforePending],
+    [true, ["done:sent:1", "x:failed:0", "y:failed:0"], 2, 0],
   );
 
   // The recipient queries leave malformed addresses out, so the count an admin confirms is the
@@ -798,7 +826,12 @@ async function main() {
   // A group whose spellings are one malformed and one not still counts, as the send keeps one.
   await users.insertOne({ username: "case", email: "Case@t.test", status: "active", created_at: currentTimestampMs() });
   await users.insertOne({ username: "case-bad", email: "case@t.test\u0000", status: "active", created_at: currentTimestampMs() });
+  // Spellings Mongo's `$trim` / `$toLower` would have kept apart from their twins.
+  await users.insertOne({ username: "wide", email: "\u3000case@t.test", status: "active", created_at: currentTimestampMs() });
+  await users.insertOne({ username: "acc", email: "É@t.test", status: "active", created_at: currentTimestampMs() });
+  await users.insertOne({ username: "acc2", email: "é@t.test", status: "active", created_at: currentTimestampMs() });
   check("count matches the deduplicated send list", await countMailableUsers(), dedupeByEmail(await getAllMailableUsers()).length);
+  check("and is the number of distinct inboxes", await countMailableUsers(), 4);
   check(
     "picked ids",
     (await getMailableUsersByIds(ids)).map((r) => r.username).sort(),

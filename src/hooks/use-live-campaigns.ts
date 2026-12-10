@@ -50,6 +50,7 @@ export function useLiveCampaigns(campaigns: EmailCampaignRow[]): EmailCampaignRo
           total: live.total,
           sent_count: live.sent_count,
           failed_count: live.failed_count,
+          malformed_count: live.malformed_count,
           error: live.error,
           control: live.control,
         };

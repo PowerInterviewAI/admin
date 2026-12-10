@@ -85,6 +85,8 @@ export interface RunCampaignArgs {
   /** Counters as the document holds them when the run starts: zero for a new campaign, not for a retry. */
   initialSent: number;
   initialFailed: number;
+  /** Of `initialFailed`, the rows already failed for a malformed address; 0 when omitted. */
+  initialMalformed?: number;
   /**
    * The `run_id` this run was started under. Every write is conditional on the document still
    * holding it, so a run that a retry has superseded stops at its next write instead of carrying on
@@ -164,6 +166,7 @@ async function runCampaign({
   config,
   initialSent,
   initialFailed,
+  initialMalformed = 0,
   runId,
   attemptTimeoutMs = SEND_ATTEMPT_TIMEOUT_MS,
 }: Omit<RunCampaignArgs, "schedule">, logWrites: Promise<void>[]): Promise<void> {
@@ -196,6 +199,7 @@ async function runCampaign({
   // consistent with the per-recipient rows even if one update is retried.
   let sent = initialSent;
   let failed = initialFailed;
+  let malformed = initialMalformed;
 
   try {
     await sendAll();
@@ -239,11 +243,13 @@ async function runCampaign({
       // attempt, no retry and no pacing wait, since no request was made.
       if (isMalformedEmail(target.email)) {
         failed += 1;
+        malformed += 1;
         const update: Document = {
           [`recipients.${index}.status`]: "failed",
           [`recipients.${index}.error`]: MALFORMED_RECIPIENT_ERROR,
           [`recipients.${index}.attempts`]: 0,
           failed_count: failed,
+          malformed_count: malformed,
           updated_at: currentTimestampMs(),
         };
         await write(update).finally(() => {
