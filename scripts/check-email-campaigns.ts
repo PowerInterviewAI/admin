@@ -70,6 +70,8 @@ const ERROR_NAMES: Record<number, string> = {
   500: "internal_server_error",
 };
 
+const NO_VALID_ADDRESS_LEFT_TEXT = "The recipients not yet reached have no valid email address";
+
 // Every request that reached the fake API, sends and key checks alike.
 let apiRequests = 0;
 
@@ -773,6 +775,21 @@ async function main() {
     "a retry with only malformed rows left is refused before any request",
     [malformedRetry.ok ? "ok" : malformedRetry.error, apiRequests - requestsBeforeRetry],
     ["The recipients not yet reached have no valid email address", 0],
+  );
+
+  // An older campaign, from before `malformed_count`, whose malformed row Resend already refused:
+  // Retry is offered once, refuses without a request, and records the row so it is not offered again.
+  const legacyId = await insertCampaign(
+    [{ email: "got@t.test", status: "sent" }, { email: "legacy@localhost", status: "failed" }],
+    { run_id: newRunId(), status: "completed" },
+  );
+  const requestsBeforeLegacy = apiRequests;
+  const legacyRetry = await retryCampaign(legacyId, config);
+  const legacy = await collection().findOne({ _id: toObjectId(legacyId) });
+  check(
+    "a legacy malformed failure is recounted, not retried",
+    [legacyRetry.ok ? "ok" : legacyRetry.error, legacy?.malformed_count, apiRequests - requestsBeforeLegacy],
+    [NO_VALID_ADDRESS_LEFT_TEXT, 1, 0],
   );
 
   // An interrupted older campaign whose only unsent rows are malformed and still pending: the retry

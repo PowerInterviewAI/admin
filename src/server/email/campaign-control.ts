@@ -95,6 +95,7 @@ async function claimAndStart({
   campaign,
   targets,
   initialFailed,
+  initialMalformed = campaign.malformed_count,
   extra,
   config,
   schedule,
@@ -102,6 +103,8 @@ async function claimAndStart({
   campaign: EmailCampaign;
   targets: CampaignTarget[];
   initialFailed: number;
+  /** Of `initialFailed`, the malformed rows; the stored count unless the caller recounted. */
+  initialMalformed?: number;
   extra: Document;
   config: EmailConfig;
   schedule: CampaignScheduler | undefined;
@@ -125,6 +128,7 @@ async function claimAndStart({
     error: null,
     finished_at: null,
     failed_count: initialFailed,
+    malformed_count: initialMalformed,
     // A re-run sends as this install is configured now, and the campaign records that envelope, so
     // its page shows what the latest run sent. Configured now rather than kept from creation: a
     // sender Resend refuses (a domain not yet verified) must be fixable with a setting and a Retry.
@@ -156,7 +160,7 @@ async function claimAndStart({
     config,
     initialSent: campaign.sent_count,
     initialFailed,
-    initialMalformed: campaign.malformed_count,
+    initialMalformed,
     runId,
     schedule,
   });
@@ -168,7 +172,7 @@ async function claimAndStart({
     total: campaign.total,
     sent_count: campaign.sent_count,
     failed_count: initialFailed,
-    malformed_count: campaign.malformed_count,
+    malformed_count: initialMalformed,
     error: null,
     updated_at: now,
     control: null,
@@ -224,12 +228,20 @@ export async function retryCampaign(
     (target) =>
       !(campaign.recipients[target.index]?.status === "failed" && isMalformedEmail(target.email)),
   );
+  // Recounted from the rows rather than trusted: a campaign from before `malformed_count` holds
+  // rows Resend refused for a malformed address, which the stored count of 0 does not know about.
+  const malformedFailed = unsent.length - targets.length;
   if (targets.length === 0) {
-    return failed(
-      unsent.length > 0
-        ? NO_VALID_ADDRESS_LEFT
-        : "Every recipient of this campaign was already reached",
-    );
+    if (unsent.length === 0) return failed("Every recipient of this campaign was already reached");
+    // Stored, so Retry is no longer offered for rows it will never send. Best effort, and only
+    // while nothing else has written the campaign since it was read.
+    await getCollection(COLLECTIONS.emailCampaigns)
+      .updateOne(
+        { _id: toObjectId(campaign._id), updated_at: campaign.updated_at },
+        { $set: { malformed_count: malformedFailed } },
+      )
+      .catch((error: unknown) => console.error(`Could not record campaign ${campaign._id}'s malformed rows`, error));
+    return failed(NO_VALID_ADDRESS_LEFT);
   }
 
   const retriedFailures = targets.filter(
@@ -240,6 +252,7 @@ export async function retryCampaign(
     campaign,
     targets,
     initialFailed: Math.max(0, campaign.failed_count - retriedFailures),
+    initialMalformed: malformedFailed,
     extra: { retry_count: campaign.retry_count + 1 },
     config,
     schedule,
