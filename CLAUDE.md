@@ -73,7 +73,9 @@ src/
     canonical-email.ts   mirror of backend's normalize_email/canonical_email (see "Editing a user's email")
     device.ts            a user agent as a device label and compact device info (see "Device labels")
     action-result.ts     the { ok } | { ok: false, error } shape every action returns
-    email/               the shared email layout, ported from backend's Jinja templates
+    email/               the shared email layout, ported from backend's Jinja templates, and
+                         address.ts: the malformed-address blacklist campaigns filter by (mirrors backend's
+                         is_malformed_email; the website and desktop app keep it too: change all four)
   components/
     ui/                  generated shadcn primitives (vendor code, don't hand-edit)
     *.tsx                shared app components

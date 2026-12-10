@@ -102,7 +102,7 @@ Composes one announcement and sends it through the same layout the product's not
 - **Confirmation**: every send is confirmed with the recipient count and estimated duration; sending to the whole user base additionally requires typing `SEND`
 - **Progress**: sending runs in the background at one message per `EMAIL_SEND_DELAY_MS` (default 1s) and the page polls a live progress bar. Navigating away does not stop it
 
-Recipients are active users with a non-empty `email`, deduplicated by address. Failures are recorded per recipient and never abort the run.
+Recipients are active users with a non-empty `email` that is not malformed, deduplicated by address. Malformed means on the blacklist in `src/lib/email/address.ts` (no `@` or several, a space or control character, list or display-name punctuation, a domain with no dot, an empty label, a stray dot or hyphen, a local part over 64 characters), the same list backend checks before every send: such an address can only be refused or bounce, so the picker, the audience count and the resolved audience leave it out, and the runner fails a malformed row of an older campaign at once (no attempt, no Resend request). Failures are recorded per recipient and never abort the run.
 
 ### Campaigns (`/emails/history`)
 
