@@ -1,0 +1,84 @@
+# Keep only the latest successful production (main) deployment.
+#
+# Vercel builds only `main` (see vercel.json). When Vercel reports a
+# production deployment as successful, this job deletes every older
+# Vercel deployment of the same project (preview, failed, or superseded
+# production) and removes the matching stale GitHub deployment records.
+# Deployments created after the current one are never touched, so an
+# in-flight build is not cancelled.
+#
+# Required secret:  VERCEL_TOKEN    (Vercel access token with project scope)
+# Optional secret:  VERCEL_TEAM_ID  (when the project belongs to a team)
+name: Prune deployments
+
+on:
+  deployment_status:
+
+permissions:
+  deployments: write
+
+concurrency:
+  group: prune-deployments
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      github.event.deployment.environment == 'Production'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete older Vercel deployments
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          TARGET_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+        run: |
+          set -euo pipefail
+          if [ -z "${VERCEL_TOKEN}" ]; then
+            echo "::error::VERCEL_TOKEN secret is not set"; exit 1
+          fi
+          api() { curl -fsS -H "Authorization: Bearer ${VERCEL_TOKEN}" "$@"; }
+          team=""; [ -n "${VERCEL_TEAM_ID}" ] && team="teamId=${VERCEL_TEAM_ID}"
+
+          host="${TARGET_URL#https://}"; host="${host%%/*}"
+          current=$(api "https://api.vercel.com/v13/deployments/${host}?${team}")
+          id=$(jq -r '.id' <<<"$current")
+          project=$(jq -r '.projectId' <<<"$current")
+          state=$(jq -r '.readyState' <<<"$current")
+          target=$(jq -r '.target' <<<"$current")
+          branch=$(jq -r '.meta.githubCommitRef // empty' <<<"$current")
+          created=$(jq -r '.createdAt' <<<"$current")
+          echo "Current: $id ($state, $target, $branch) project=$project created=$created"
+          if [ "$state" != "READY" ] || [ "$target" != "production" ] || [ "$branch" != "main" ]; then
+            echo "Not a ready production deployment of main; nothing to prune."; exit 0
+          fi
+
+          # Page backwards through everything created before the current deployment.
+          until_ts=$created; deleted=0
+          while :; do
+            page=$(api "https://api.vercel.com/v6/deployments?projectId=${project}&limit=100&until=${until_ts}&${team}")
+            for old in $(jq -r --arg id "$id" '.deployments[] | select(.uid != $id) | .uid' <<<"$page"); do
+              echo "Deleting $old"
+              api -X DELETE "https://api.vercel.com/v13/deployments/${old}?${team}" >/dev/null
+              deleted=$((deleted + 1))
+            done
+            next=$(jq -r '.pagination.next // empty' <<<"$page")
+            [ -z "$next" ] && break
+            until_ts=$next
+          done
+          echo "Deleted $deleted Vercel deployment(s)."
+
+      - name: Remove stale GitHub deployment records
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CURRENT: ${{ github.event.deployment.id }}
+        run: |
+          set -euo pipefail
+          for d in $(gh api --paginate "repos/${REPO}/deployments" --jq ".[] | select(.id < ${CURRENT}) | .id"); do
+            # A deployment must be inactive before it can be deleted.
+            gh api -X POST "repos/${REPO}/deployments/${d}/statuses" -f state=inactive >/dev/null
+            gh api -X DELETE "repos/${REPO}/deployments/${d}" >/dev/null
+            echo "Removed GitHub deployment $d"
+          done
