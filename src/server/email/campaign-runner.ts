@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import type { EmailCampaignControl, EmailMessage } from "@/lib/schemas/email";
+import { isMalformedEmail } from "@/lib/email/address";
 import { renderEmailHtml } from "@/lib/email/template";
 import { COLLECTIONS, type Document, currentTimestampMs, getCollection, toObjectId } from "@/server/db";
 import { hasSentCampaignEmail, recordEmail, recordReplayFromEarlier } from "@/server/email/email-log";
@@ -37,6 +38,9 @@ import {
  * the unsent rows afterwards, or resuming a paused campaign, is a second run over the same
  * document (`campaign-control.ts`).
  */
+
+/** What a recipient row and its log row say when the address was malformed and nothing was sent. */
+export const MALFORMED_RECIPIENT_ERROR = "Not sent: the address is not a valid email address";
 
 /** Attempts per recipient, the first included. */
 export const SEND_MAX_ATTEMPTS = 3;
@@ -228,6 +232,37 @@ async function runCampaign({
         year,
         supportEmail: config.replyTo,
       });
+
+      // Before Resend: a malformed address can only be refused or bounce, spending quota and the
+      // domain's reputation. New campaigns never list one (`email-recipients.ts` leaves them out),
+      // but a campaign written before that, retried or resumed, still can. Failed at once with no
+      // attempt, no retry and no pacing wait, since no request was made.
+      if (isMalformedEmail(target.email)) {
+        failed += 1;
+        const update: Document = {
+          [`recipients.${index}.status`]: "failed",
+          [`recipients.${index}.error`]: MALFORMED_RECIPIENT_ERROR,
+          [`recipients.${index}.attempts`]: 0,
+          failed_count: failed,
+          updated_at: currentTimestampMs(),
+        };
+        await write(update).finally(() => {
+          logWrites.push(
+            recordEmail({
+              config,
+              toEmail: target.email,
+              toName: target.name,
+              subject: message.subject,
+              html,
+              emailType: message.template,
+              source: "campaign",
+              error: new Error(MALFORMED_RECIPIENT_ERROR),
+              campaignId,
+            }),
+          );
+        });
+        continue;
+      }
 
       const outcome = await sendWithRetry(
         (signal) =>

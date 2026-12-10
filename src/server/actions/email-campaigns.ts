@@ -134,9 +134,9 @@ async function resolveRecipients(
 
 function describeEmptyAudience(audience: "one" | "selected" | "all"): string {
   if (audience === "all") {
-    return "There are no active users with an email address to send to";
+    return "There are no active users with a valid email address to send to";
   }
-  return "The chosen recipients are no longer active users. Pick them again.";
+  return "The chosen recipients are no longer active users with a valid email address. Pick them again.";
 }
 
 /**

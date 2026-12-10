@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Filter } from "mongodb";
 
+import { isMalformedEmail } from "@/lib/email/address";
 import { escapeRegExp } from "@/lib/regex";
 import type { RecipientOption } from "@/lib/schemas/email";
 import { COLLECTIONS, type Document, getCollection, toObjectId } from "@/server/db";
@@ -18,7 +19,9 @@ export const RECIPIENT_SEARCH_LIMIT = 25;
 /**
  * Only active users are ever mailable, matching the query the Python bulk sender runs, and only
  * ones with a usable address: a blank or missing `email` is rejected by Resend per recipient,
- * which would fill a campaign's delivery log with failures the admin cannot fix.
+ * which would fill a campaign's delivery log with failures the admin cannot fix. A malformed one
+ * (`isMalformedEmail`) is the same failure and cannot be expressed as a query, so every read below
+ * drops it after the fetch.
  */
 const MAILABLE: Filter<Document> = {
   status: "active",
@@ -42,18 +45,18 @@ function toRecipient(doc: Document): EmailRecipient {
  * the database keeps that honest without pulling the whole user base into memory to count it.
  *
  * The `$toLower`/`$trim` pair has to match `dedupeByEmail`'s key exactly, or the two disagree
- * again in the other direction.
+ * again in the other direction. The distinct addresses come back (not just their number) so the
+ * malformed ones can be left out, as the send leaves them out.
  */
 export async function countMailableUsers(): Promise<number> {
-  const [result] = await getCollection(COLLECTIONS.users)
-    .aggregate<{ count: number }>([
+  const addresses = await getCollection(COLLECTIONS.users)
+    .aggregate<{ _id: string }>([
       { $match: MAILABLE },
       { $group: { _id: { $toLower: { $trim: { input: "$email" } } } } },
-      { $count: "count" },
     ])
     .toArray();
 
-  return result?.count ?? 0;
+  return addresses.filter(({ _id }) => !isMalformedEmail(_id)).length;
 }
 
 /**
@@ -77,14 +80,19 @@ export async function searchMailableUsers(query: string): Promise<RecipientOptio
     })
     .toArray();
 
-  return docs.map((doc) => ({
-    id: String(doc._id),
-    username: String(doc.username ?? ""),
-    email: String(doc.email ?? ""),
-  }));
+  return docs
+    .filter((doc) => !isMalformedEmail(doc.email))
+    .map((doc) => ({
+      id: String(doc._id),
+      username: String(doc.username ?? ""),
+      email: String(doc.email ?? ""),
+    }));
 }
 
-/** Resolves ids the picker handed back, dropping any that have since been deleted or deactivated. */
+/**
+ * Resolves ids the picker handed back, dropping any that have since been deleted or deactivated,
+ * or whose address is malformed.
+ */
 export async function getMailableUsersByIds(userIds: string[]): Promise<EmailRecipient[]> {
   if (userIds.length === 0) return [];
 
@@ -95,7 +103,7 @@ export async function getMailableUsersByIds(userIds: string[]): Promise<EmailRec
     )
     .toArray();
 
-  return docs.map(toRecipient);
+  return docs.filter((doc) => !isMalformedEmail(doc.email)).map(toRecipient);
 }
 
 /**
@@ -107,7 +115,7 @@ export async function getAllMailableUsers(): Promise<EmailRecipient[]> {
     .find(MAILABLE, { projection: { username: 1, email: 1 }, sort: { created_at: 1 } })
     .toArray();
 
-  return docs.map(toRecipient);
+  return docs.filter((doc) => !isMalformedEmail(doc.email)).map(toRecipient);
 }
 
 /**

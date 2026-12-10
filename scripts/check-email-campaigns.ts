@@ -20,7 +20,15 @@ import {
   retryCampaign,
   stopCampaign,
 } from "../src/server/email/campaign-control";
-import { newRunId, startCampaign } from "../src/server/email/campaign-runner";
+import { isMalformedEmail } from "../src/lib/email/address";
+import { MALFORMED_RECIPIENT_ERROR, newRunId, startCampaign } from "../src/server/email/campaign-runner";
+import {
+  countMailableUsers,
+  dedupeByEmail,
+  getAllMailableUsers,
+  getMailableUsersByIds,
+  searchMailableUsers,
+} from "../src/server/queries/email-recipients";
 import {
   type EmailConfig,
   EmailSendError,
@@ -690,6 +698,90 @@ async function main() {
   );
 
   check("every send carried the configured Reply-To", [...replyTos], [JSON.stringify(["support@example.test"])]);
+
+  console.log("\n== 12. malformed addresses are never sent ==");
+  check(
+    "the blacklist names each malformed shape",
+    [
+      "me@x.com,victim@y.com",
+      "Name <me@x.com>",
+      "a b@x.com",
+      "me@localhost",
+      "a..b@x.com",
+      "me@x..com",
+      "me@-x.com",
+      "two@@x.com",
+      "",
+    ].filter((address) => !isMalformedEmail(address)),
+    [],
+  );
+  check(
+    "and passes real and merely unusual addresses",
+    [
+      "Me@Gmail.com",
+      " a.b+tag@proton.me ",
+      "bücher@bücher.de",
+      "x@gmail\u3002com",
+      "x@mailinator\uff0ecom",
+      "me:x@x.com",
+      "me@x_y.com",
+    ].filter((address) => isMalformedEmail(address)),
+    [],
+  );
+  check("a missing address is malformed", [null, undefined, 7].map(isMalformedEmail), [true, true, true]);
+
+  // A campaign written before recipients were filtered, then retried: its malformed rows fail at
+  // once without a request, and the real one still goes out.
+  const malformedEmails = ["fine@t.test", "me@t.test,victim@t.test", "nobody@localhost"];
+  const malformedRun = newRunId();
+  const malformedId = await insertCampaign(malformedEmails.map((email) => ({ email })), { run_id: malformedRun });
+  startCampaign({
+    campaignId: malformedId,
+    message: { subject: "Selftest", body: "<p>hi</p>", template: "info" },
+    targets: malformedEmails.map((email, index) => ({ index, email, name: "x" })),
+    config,
+    initialSent: 0,
+    initialFailed: 0,
+    runId: malformedRun,
+  });
+  doc = await waitDone(malformedId);
+  check("rows", rowsOf(doc), ["fine:sent:1", "me:failed:0", "nobody:failed:0"]);
+  check(
+    "the malformed rows say why",
+    (doc.recipients as { error: string | null }[]).map((r) => r.error),
+    [null, MALFORMED_RECIPIENT_ERROR, MALFORMED_RECIPIENT_ERROR],
+  );
+  check("counters", [doc.status, doc.sent_count, doc.failed_count], ["completed", 1, 2]);
+  check("Resend saw only the real address", malformedEmails.map((e) => sendAttempts.get(e) ?? 0), [1, 0, 0]);
+  check("each still has a log row", (await waitForLogRows(malformedId, 3)).length, 3);
+
+  // The recipient queries leave malformed addresses out, so the count an admin confirms is the
+  // number sent.
+  const users = getCollection(COLLECTIONS.users);
+  await users.deleteMany({});
+  const inserted = await users.insertMany(
+    [
+      ["ann", "ann@t.test"],
+      ["ann-again", " ANN@t.test "],
+      ["bob", "bob@t.test"],
+      ["listed", "me@t.test,victim@t.test"],
+      ["nodomain", "nodomain@localhost"],
+      ["dots", "a..b@t.test"],
+    ].map(([username, email]) => ({ username, email, status: "active", created_at: currentTimestampMs() })),
+  );
+  const ids = Object.values(inserted.insertedIds).map(String);
+  check("count of mailable addresses", await countMailableUsers(), 2);
+  check(
+    "all active users",
+    dedupeByEmail(await getAllMailableUsers()).map((r) => r.username),
+    ["ann", "bob"],
+  );
+  check("picker search", (await searchMailableUsers("")).map((r) => r.username).sort(), ["ann", "ann-again", "bob"]);
+  check(
+    "picked ids",
+    (await getMailableUsersByIds(ids)).map((r) => r.username).sort(),
+    ["ann", "ann-again", "bob"],
+  );
 
   console.log(`\n${failures === 0 ? "ALL PASSED" : `${failures} FAILED`}`);
 }
