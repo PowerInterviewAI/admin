@@ -1,6 +1,7 @@
 import "server-only";
 
 import { type ActionData, failed, succeeded } from "@/lib/action-result";
+import { isMalformedEmail } from "@/lib/email/address";
 import {
   type EmailCampaign,
   type EmailCampaignProgress,
@@ -180,8 +181,9 @@ function targetsWhere(
 
 /**
  * Re-runs every row of a finished, stopped, or interrupted campaign that was not delivered: failed
- * rows, and rows still `pending` because the run died or was stopped. Rows already sent are never
- * touched, so retrying twice cannot mail anybody twice.
+ * rows (except those with a malformed address, which no retry can deliver), and rows still
+ * `pending` because the run died or was stopped. Rows already sent are never touched, so retrying
+ * twice cannot mail anybody twice.
  *
  * The targeted rows are reset to `pending` and `failed_count` drops by the failures being retried
  * before the run starts, so the progress bar and the counters read the retry as the same campaign
@@ -204,8 +206,21 @@ export async function retryCampaign(
     return failed("Every recipient of this campaign was already reached");
   }
 
-  const targets = targetsWhere(campaign, (status) => status !== "sent");
-  if (targets.length === 0) return failed("Every recipient of this campaign was already reached");
+  // A failed row with a malformed address is not retried: it was never sent and never can be, and
+  // starting a run for it alone would still cost a Resend request (`verifyTransport`). A pending one
+  // is kept, so the runner can settle it as failed.
+  const unsent = targetsWhere(campaign, (status) => status !== "sent");
+  const targets = unsent.filter(
+    (target) =>
+      !(campaign.recipients[target.index]?.status === "failed" && isMalformedEmail(target.email)),
+  );
+  if (targets.length === 0) {
+    return failed(
+      unsent.length > 0
+        ? "The recipients not yet reached have no valid email address"
+        : "Every recipient of this campaign was already reached",
+    );
+  }
 
   const retriedFailures = targets.filter(
     (target) => campaign.recipients[target.index]?.status === "failed",

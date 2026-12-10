@@ -754,6 +754,13 @@ async function main() {
   check("counters", [doc.status, doc.sent_count, doc.failed_count], ["completed", 1, 2]);
   check("Resend saw only the real address", malformedEmails.map((e) => sendAttempts.get(e) ?? 0), [1, 0, 0]);
   check("each still has a log row", (await waitForLogRows(malformedId, 3)).length, 3);
+  const attemptsBeforeRetry = [...sendAttempts.values()].reduce((a, b) => a + b, 0);
+  const malformedRetry = await retryCampaign(malformedId, config);
+  check(
+    "a retry with only malformed rows left is refused before any request",
+    [malformedRetry.ok ? "ok" : malformedRetry.error, [...sendAttempts.values()].reduce((a, b) => a + b, 0)],
+    ["The recipients not yet reached have no valid email address", attemptsBeforeRetry],
+  );
 
   // The recipient queries leave malformed addresses out, so the count an admin confirms is the
   // number sent.
@@ -777,6 +784,21 @@ async function main() {
     ["ann", "bob"],
   );
   check("picker search", (await searchMailableUsers("")).map((r) => r.username).sort(), ["ann", "ann-again", "bob"]);
+  check("picker search for a malformed address finds nothing", await searchMailableUsers("victim"), []);
+  // More malformed matches than the cap, sorted ahead of the real one: the cap counts what is shown.
+  await users.insertMany(
+    Array.from({ length: 30 }, (_, i) => ({
+      username: `aaa-bad-${String(i).padStart(2, "0")}`,
+      email: `bad${i}@localhost`,
+      status: "active",
+      created_at: currentTimestampMs(),
+    })),
+  );
+  check("the picker cap is not spent on malformed rows", (await searchMailableUsers("")).length, 3);
+  // A group whose spellings are one malformed and one not still counts, as the send keeps one.
+  await users.insertOne({ username: "case", email: "Case@t.test", status: "active", created_at: currentTimestampMs() });
+  await users.insertOne({ username: "case-bad", email: "case@t.test\u0000", status: "active", created_at: currentTimestampMs() });
+  check("count matches the deduplicated send list", await countMailableUsers(), dedupeByEmail(await getAllMailableUsers()).length);
   check(
     "picked ids",
     (await getMailableUsersByIds(ids)).map((r) => r.username).sort(),
