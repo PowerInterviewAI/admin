@@ -134,9 +134,9 @@ async function resolveRecipients(
 
 function describeEmptyAudience(audience: "one" | "selected" | "all"): string {
   if (audience === "all") {
-    return "There are no active users with an email address to send to";
+    return "There are no active users with a valid email address to send to";
   }
-  return "The chosen recipients are no longer active users. Pick them again.";
+  return "The chosen recipients are no longer active users with a valid email address. Pick them again.";
 }
 
 /**
@@ -223,6 +223,7 @@ export async function startEmailCampaign(
     total: recipients.length,
     sent_count: 0,
     failed_count: 0,
+    malformed_count: 0,
     error: null,
     updated_at: currentTimestampMs(),
     control: null,
@@ -247,6 +248,7 @@ async function createCampaign(
       total: recipients.length,
       sent_count: 0,
       failed_count: 0,
+      malformed_count: 0,
       from_email: config.fromAddress,
       from_name: config.fromName,
       reply_to: config.replyTo,
@@ -338,6 +340,7 @@ const PROGRESS_PROJECTION = {
   total: 1,
   sent_count: 1,
   failed_count: 1,
+  malformed_count: 1,
   error: 1,
   updated_at: 1,
   control: 1,
@@ -360,6 +363,7 @@ function toProgress(doc: Document, timeoutMs: number): EmailCampaignProgress {
     total: Number(doc.total ?? 0),
     sent_count: Number(doc.sent_count ?? 0),
     failed_count: Number(doc.failed_count ?? 0),
+    malformed_count: Number(doc.malformed_count ?? 0),
     error: typeof doc.error === "string" ? doc.error : null,
     updated_at: typeof doc.updated_at === "number" ? doc.updated_at : null,
     control: doc.control === "pause" || doc.control === "stop" ? doc.control : null,

@@ -20,7 +20,16 @@ import {
   retryCampaign,
   stopCampaign,
 } from "../src/server/email/campaign-control";
-import { newRunId, startCampaign } from "../src/server/email/campaign-runner";
+import { isMalformedEmail } from "../src/lib/email/address";
+import { campaignUnsentCount, canRetryCampaign } from "../src/lib/schemas/email";
+import { MALFORMED_RECIPIENT_ERROR, newRunId, startCampaign } from "../src/server/email/campaign-runner";
+import {
+  countMailableUsers,
+  dedupeByEmail,
+  getAllMailableUsers,
+  getMailableUsersByIds,
+  searchMailableUsers,
+} from "../src/server/queries/email-recipients";
 import {
   type EmailConfig,
   EmailSendError,
@@ -61,7 +70,13 @@ const ERROR_NAMES: Record<number, string> = {
   500: "internal_server_error",
 };
 
+const NO_VALID_ADDRESS_LEFT_TEXT = "The recipients not yet reached have no valid email address";
+
+// Every request that reached the fake API, sends and key checks alike.
+let apiRequests = 0;
+
 const server = http.createServer((req, res) => {
+  apiRequests += 1;
   const reply = (status: number, body: unknown) => {
     res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(body));
@@ -690,6 +705,155 @@ async function main() {
   );
 
   check("every send carried the configured Reply-To", [...replyTos], [JSON.stringify(["support@example.test"])]);
+
+  console.log("\n== 12. malformed addresses are never sent ==");
+  check(
+    "the blacklist names each malformed shape",
+    [
+      "me@x.com,victim@y.com",
+      "Name <me@x.com>",
+      "a b@x.com",
+      "me@localhost",
+      "a..b@x.com",
+      "me@x..com",
+      "me@-x.com",
+      "two@@x.com",
+      "",
+    ].filter((address) => !isMalformedEmail(address)),
+    [],
+  );
+  check(
+    "and passes real and merely unusual addresses",
+    [
+      "Me@Gmail.com",
+      " a.b+tag@proton.me ",
+      "bücher@bücher.de",
+      "x@gmail\u3002com",
+      "x@mailinator\uff0ecom",
+      "me:x@x.com",
+      "me@x_y.com",
+    ].filter((address) => isMalformedEmail(address)),
+    [],
+  );
+  check("a missing address is malformed", [null, undefined, 7].map(isMalformedEmail), [true, true, true]);
+
+  // A campaign written before recipients were filtered, then retried: its malformed rows fail at
+  // once without a request, and the real one still goes out.
+  const malformedEmails = ["fine@t.test", "me@t.test,victim@t.test", "nobody@localhost"];
+  const malformedRun = newRunId();
+  const malformedId = await insertCampaign(malformedEmails.map((email) => ({ email })), { run_id: malformedRun });
+  startCampaign({
+    campaignId: malformedId,
+    message: { subject: "Selftest", body: "<p>hi</p>", template: "info" },
+    targets: malformedEmails.map((email, index) => ({ index, email, name: "x" })),
+    config,
+    initialSent: 0,
+    initialFailed: 0,
+    runId: malformedRun,
+  });
+  doc = await waitDone(malformedId);
+  check("rows", rowsOf(doc), ["fine:sent:1", "me:failed:0", "nobody:failed:0"]);
+  check(
+    "the malformed rows say why",
+    (doc.recipients as { error: string | null }[]).map((r) => r.error),
+    [null, MALFORMED_RECIPIENT_ERROR, MALFORMED_RECIPIENT_ERROR],
+  );
+  check("counters", [doc.status, doc.sent_count, doc.failed_count, doc.malformed_count], ["completed", 1, 2, 2]);
+  const settled = {
+    status: "completed" as const,
+    interrupted: false,
+    total: Number(doc.total),
+    sent_count: Number(doc.sent_count),
+    malformed_count: Number(doc.malformed_count),
+  };
+  check("nothing is left to retry, so Retry is not offered", [campaignUnsentCount(settled), canRetryCampaign(settled)], [0, false]);
+  check("Resend saw only the real address", malformedEmails.map((e) => sendAttempts.get(e) ?? 0), [1, 0, 0]);
+  check("each still has a log row", (await waitForLogRows(malformedId, 3)).length, 3);
+  const requestsBeforeRetry = apiRequests;
+  const malformedRetry = await retryCampaign(malformedId, config);
+  check(
+    "a retry with only malformed rows left is refused before any request",
+    [malformedRetry.ok ? "ok" : malformedRetry.error, apiRequests - requestsBeforeRetry],
+    ["The recipients not yet reached have no valid email address", 0],
+  );
+
+  // An older campaign, from before `malformed_count`, whose malformed row Resend already refused:
+  // Retry is offered once, refuses without a request, and records the row so it is not offered again.
+  const legacyId = await insertCampaign(
+    [{ email: "got@t.test", status: "sent" }, { email: "legacy@localhost", status: "failed" }],
+    { run_id: newRunId(), status: "completed" },
+  );
+  const requestsBeforeLegacy = apiRequests;
+  const legacyRetry = await retryCampaign(legacyId, config);
+  const legacy = await collection().findOne({ _id: toObjectId(legacyId) });
+  check(
+    "a legacy malformed failure is recounted, not retried",
+    [legacyRetry.ok ? "ok" : legacyRetry.error, legacy?.malformed_count, apiRequests - requestsBeforeLegacy],
+    [NO_VALID_ADDRESS_LEFT_TEXT, 1, 0],
+  );
+
+  // An interrupted older campaign whose only unsent rows are malformed and still pending: the retry
+  // settles them as failed without a single request, the key check included.
+  const pendingOnlyId = await insertCampaign(
+    [{ email: "done@t.test", status: "sent" }, { email: "x@localhost" }, { email: "y@t.test,z@t.test" }],
+    { run_id: newRunId(), updated_at: 1 },
+  );
+  const requestsBeforePending = apiRequests;
+  const pendingRetry = await retryCampaign(pendingOnlyId, config);
+  doc = await waitDone(pendingOnlyId);
+  check(
+    "pending malformed rows are settled with no request",
+    [pendingRetry.ok, rowsOf(doc), doc.malformed_count, apiRequests - requestsBeforePending],
+    [true, ["done:sent:1", "x:failed:0", "y:failed:0"], 2, 0],
+  );
+
+  // The recipient queries leave malformed addresses out, so the count an admin confirms is the
+  // number sent.
+  const users = getCollection(COLLECTIONS.users);
+  await users.deleteMany({});
+  const inserted = await users.insertMany(
+    [
+      ["ann", "ann@t.test"],
+      ["ann-again", " ANN@t.test "],
+      ["bob", "bob@t.test"],
+      ["listed", "me@t.test,victim@t.test"],
+      ["nodomain", "nodomain@localhost"],
+      ["dots", "a..b@t.test"],
+    ].map(([username, email]) => ({ username, email, status: "active", created_at: currentTimestampMs() })),
+  );
+  const ids = Object.values(inserted.insertedIds).map(String);
+  check("count of mailable addresses", await countMailableUsers(), 2);
+  check(
+    "all active users",
+    dedupeByEmail(await getAllMailableUsers()).map((r) => r.username),
+    ["ann", "bob"],
+  );
+  check("picker search", (await searchMailableUsers("")).map((r) => r.username).sort(), ["ann", "ann-again", "bob"]);
+  check("picker search for a malformed address finds nothing", await searchMailableUsers("victim"), []);
+  // More malformed matches than the cap, sorted ahead of the real one: the cap counts what is shown.
+  await users.insertMany(
+    Array.from({ length: 30 }, (_, i) => ({
+      username: `aaa-bad-${String(i).padStart(2, "0")}`,
+      email: `bad${i}@localhost`,
+      status: "active",
+      created_at: currentTimestampMs(),
+    })),
+  );
+  check("the picker cap is not spent on malformed rows", (await searchMailableUsers("")).length, 3);
+  // A group whose spellings are one malformed and one not still counts, as the send keeps one.
+  await users.insertOne({ username: "case", email: "Case@t.test", status: "active", created_at: currentTimestampMs() });
+  await users.insertOne({ username: "case-bad", email: "case@t.test\u0000", status: "active", created_at: currentTimestampMs() });
+  // Spellings Mongo's `$trim` / `$toLower` would have kept apart from their twins.
+  await users.insertOne({ username: "wide", email: "\u3000case@t.test", status: "active", created_at: currentTimestampMs() });
+  await users.insertOne({ username: "acc", email: "É@t.test", status: "active", created_at: currentTimestampMs() });
+  await users.insertOne({ username: "acc2", email: "é@t.test", status: "active", created_at: currentTimestampMs() });
+  check("count matches the deduplicated send list", await countMailableUsers(), dedupeByEmail(await getAllMailableUsers()).length);
+  check("and is the number of distinct inboxes", await countMailableUsers(), 4);
+  check(
+    "picked ids",
+    (await getMailableUsersByIds(ids)).map((r) => r.username).sort(),
+    ["ann", "ann-again", "bob"],
+  );
 
   console.log(`\n${failures === 0 ? "ALL PASSED" : `${failures} FAILED`}`);
 }

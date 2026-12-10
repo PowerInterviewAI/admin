@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Filter } from "mongodb";
 
+import { isMalformedEmail } from "@/lib/email/address";
 import { escapeRegExp } from "@/lib/regex";
 import type { RecipientOption } from "@/lib/schemas/email";
 import { COLLECTIONS, type Document, getCollection, toObjectId } from "@/server/db";
@@ -18,7 +19,9 @@ export const RECIPIENT_SEARCH_LIMIT = 25;
 /**
  * Only active users are ever mailable, matching the query the Python bulk sender runs, and only
  * ones with a usable address: a blank or missing `email` is rejected by Resend per recipient,
- * which would fill a campaign's delivery log with failures the admin cannot fix.
+ * which would fill a campaign's delivery log with failures the admin cannot fix. A malformed one
+ * (`isMalformedEmail`) is the same failure and cannot be expressed as a query, so every read below
+ * drops it after the fetch.
  */
 const MAILABLE: Filter<Document> = {
   status: "active",
@@ -38,27 +41,35 @@ function toRecipient(doc: Document): EmailRecipient {
  *
  * The send path deduplicates by address, so counting documents would promise an admin more
  * messages than the run delivers: the confirmation dialog and its duration estimate would both
- * overstate, and the progress bar would then top out below the number they agreed to. Grouping in
- * the database keeps that honest without pulling the whole user base into memory to count it.
+ * overstate, and the progress bar would then top out below the number they agreed to.
  *
- * The `$toLower`/`$trim` pair has to match `dedupeByEmail`'s key exactly, or the two disagree
- * again in the other direction.
+ * Computed the way the send computes it: drop malformed addresses, then dedupe on
+ * `dedupeByEmail`'s key. The database only collapses identical strings first, so what comes back
+ * is the distinct stored spellings rather than every user document. Mongo's `$trim` and `$toLower`
+ * are not used for the key: they leave U+3000 and non-ASCII capitals alone where JavaScript's
+ * `trim` and `toLowerCase` do not, which counted one inbox twice.
  */
 export async function countMailableUsers(): Promise<number> {
-  const [result] = await getCollection(COLLECTIONS.users)
-    .aggregate<{ count: number }>([
-      { $match: MAILABLE },
-      { $group: { _id: { $toLower: { $trim: { input: "$email" } } } } },
-      { $count: "count" },
-    ])
+  const spellings = await getCollection(COLLECTIONS.users)
+    .aggregate<{ _id: unknown }>([{ $match: MAILABLE }, { $group: { _id: "$email" } }])
     .toArray();
 
-  return result?.count ?? 0;
+  const keys = new Set<string>();
+  for (const { _id: email } of spellings) {
+    if (typeof email !== "string" || isMalformedEmail(email)) continue;
+    const key = emailKey(email);
+    if (key) keys.add(key);
+  }
+  return keys.size;
 }
 
 /**
  * Backs the recipient picker. Capped rather than paginated: the picker is for finding a handful of
  * named people, and anyone reaching for more than that wants the "all active users" audience.
+ *
+ * Read from a cursor until the cap is reached rather than with a `limit`, because a malformed
+ * address is only recognised after the fetch: a limit would count the ones dropped and show a
+ * short list while more matches exist.
  */
 export async function searchMailableUsers(query: string): Promise<RecipientOption[]> {
   const filter: Filter<Document> = { ...MAILABLE };
@@ -69,22 +80,31 @@ export async function searchMailableUsers(query: string): Promise<RecipientOptio
     filter.$or = [{ username: pattern }, { email: pattern }];
   }
 
-  const docs = await getCollection(COLLECTIONS.users)
-    .find(filter, {
-      projection: { username: 1, email: 1 },
-      sort: { username: 1 },
-      limit: RECIPIENT_SEARCH_LIMIT,
-    })
-    .toArray();
-
-  return docs.map((doc) => ({
-    id: String(doc._id),
-    username: String(doc.username ?? ""),
-    email: String(doc.email ?? ""),
-  }));
+  const cursor = getCollection(COLLECTIONS.users).find(filter, {
+    projection: { username: 1, email: 1 },
+    sort: { username: 1 },
+  });
+  const options: RecipientOption[] = [];
+  try {
+    for await (const doc of cursor) {
+      if (isMalformedEmail(doc.email)) continue;
+      options.push({
+        id: String(doc._id),
+        username: String(doc.username ?? ""),
+        email: String(doc.email ?? ""),
+      });
+      if (options.length === RECIPIENT_SEARCH_LIMIT) break;
+    }
+  } finally {
+    await cursor.close();
+  }
+  return options;
 }
 
-/** Resolves ids the picker handed back, dropping any that have since been deleted or deactivated. */
+/**
+ * Resolves ids the picker handed back, dropping any that have since been deleted or deactivated,
+ * or whose address is malformed.
+ */
 export async function getMailableUsersByIds(userIds: string[]): Promise<EmailRecipient[]> {
   if (userIds.length === 0) return [];
 
@@ -95,7 +115,7 @@ export async function getMailableUsersByIds(userIds: string[]): Promise<EmailRec
     )
     .toArray();
 
-  return docs.map(toRecipient);
+  return docs.filter((doc) => !isMalformedEmail(doc.email)).map(toRecipient);
 }
 
 /**
@@ -107,7 +127,7 @@ export async function getAllMailableUsers(): Promise<EmailRecipient[]> {
     .find(MAILABLE, { projection: { username: 1, email: 1 }, sort: { created_at: 1 } })
     .toArray();
 
-  return docs.map(toRecipient);
+  return docs.filter((doc) => !isMalformedEmail(doc.email)).map(toRecipient);
 }
 
 /**
@@ -118,9 +138,14 @@ export async function getAllMailableUsers(): Promise<EmailRecipient[]> {
 export function dedupeByEmail(recipients: EmailRecipient[]): EmailRecipient[] {
   const seen = new Set<string>();
   return recipients.filter((recipient) => {
-    const key = recipient.email.trim().toLowerCase();
+    const key = emailKey(recipient.email);
     if (!key || seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+}
+
+/** One inbox's key for deduplication, shared by the send list and the count so they agree. */
+function emailKey(email: string): string {
+  return email.trim().toLowerCase();
 }

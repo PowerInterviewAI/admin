@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { formatNumber } from "@/lib/format";
-import { campaignUnsentCount } from "@/lib/schemas/email";
+import { campaignRetryableFailedCount, campaignUnsentCount } from "@/lib/schemas/email";
 
 function recipients(count: number): string {
   return `${formatNumber(count)} ${count === 1 ? "recipient" : "recipients"}`;
@@ -35,14 +35,14 @@ export function RetryCampaignButton({
   campaign,
   onConfirm,
 }: {
-  campaign: { total: number; sent_count: number; failed_count: number };
+  campaign: { total: number; sent_count: number; failed_count: number; malformed_count: number };
   onConfirm: () => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
   const [isRetrying, startRetrying] = useTransition();
 
   const unsent = campaignUnsentCount(campaign);
-  const failed = Math.min(campaign.failed_count, unsent);
+  const failed = campaignRetryableFailedCount(campaign);
   const neverContacted = unsent - failed;
 
   const breakdown = [
