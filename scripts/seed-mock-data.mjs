@@ -507,7 +507,7 @@ async function main() {
     throw new Error(`Refusing to seed a database that is not local: ${uri}`);
   }
 
-  const client = new MongoClient(uri, { appName: "power-interview-admin-seed" });
+  const client = new MongoClient(uri, { appName: "power-interview-ai-admin-seed" });
   await client.connect();
   const db = client.db(dbName);
 

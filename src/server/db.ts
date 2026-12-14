@@ -56,7 +56,7 @@ function createClient(): MongoClient {
   if (uri.startsWith("mongodb+srv://")) {
     ensureResolvableDns();
   }
-  return new MongoClient(uri, { appName: "power-interview-admin" });
+  return new MongoClient(uri, { appName: "power-interview-ai-admin" });
 }
 
 /**
