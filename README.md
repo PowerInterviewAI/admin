@@ -21,7 +21,7 @@ cp .env.example .env.local   # defaults already point at backend's local MongoDB
 
 `MONGO_URL`, `MONGO_DB`, and `RESEND_API_KEY` are read on the server only. Do not prefix them with `NEXT_PUBLIC_` - that would ship the connection string and the API key to the browser.
 
-`ADMIN_MONGO_DB` (default `pia_admin`) is where this dashboard keeps its own accounts and sessions: the same cluster as `MONGO_DB`, a different database. These are operators of the admin tool, not Power Interview users - the two sets of records never meet, and a product user whose role is `admin` gets nothing here.
+`ADMIN_MONGO_DB` (default `pia_admin`) is where this dashboard keeps its own accounts and sessions: the same cluster as `MONGO_DB`, a different database. These are operators of the admin tool, not Power Interview AI users - the two sets of records never meet, and a product user whose role is `admin` gets nothing here.
 
 `ADMIN_EMAIL` and `ADMIN_PASSWORD` are **required**. They name the built-in admin, which is created the first time the app starts and re-asserted as an approved admin on every restart - so there is always one way in, and a dashboard nobody can get into is fixed by restarting it. Leave them unset and the sign-in page says so rather than rejecting everything you type.
 

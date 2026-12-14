@@ -75,7 +75,7 @@ export function AccountEditSheet({ account, isSelf, onClose }: AccountEditSheetP
         <SheetHeader>
           <SheetTitle>Dashboard account</SheetTitle>
           <SheetDescription>
-            What this person can do in the admin tool. Nothing here affects their Power Interview
+            What this person can do in the admin tool. Nothing here affects their Power Interview AI
             account, if they have one.
           </SheetDescription>
         </SheetHeader>
@@ -322,7 +322,7 @@ function AccountEditForm({
               <AlertDialogTitle>Delete this account?</AlertDialogTitle>
               <AlertDialogDescription>
                 {account.email} loses access to this dashboard immediately, on every device. Their
-                Power Interview account, if they have one, is untouched.
+                Power Interview AI account, if they have one, is untouched.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

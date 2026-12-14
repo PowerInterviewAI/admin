@@ -36,7 +36,7 @@ export default async function AccessPage() {
     <div className="flex flex-col">
       <PageHeader
         title="Dashboard access"
-        description="Accounts that can sign in to this admin tool. Separate from Power Interview's own users - nothing here grants access to the product."
+        description="Accounts that can sign in to this admin tool. Separate from Power Interview AI's own users - nothing here grants access to the product."
       />
 
       <ListSummary

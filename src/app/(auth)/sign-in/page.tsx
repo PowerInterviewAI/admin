@@ -24,7 +24,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
     <Card>
       <CardHeader>
         <CardTitle>Sign in</CardTitle>
-        <CardDescription>Use your dashboard account - not a Power Interview login.</CardDescription>
+        <CardDescription>Use your dashboard account - not a Power Interview AI login.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {!bootstrap.ok && (

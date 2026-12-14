@@ -24,7 +24,7 @@ export default async function AccountPage() {
     <div className="flex flex-col">
       <PageHeader
         title="Your account"
-        description="Your sign-in to this dashboard. Separate from any Power Interview account you may have."
+        description="Your sign-in to this dashboard. Separate from any Power Interview AI account you may have."
         autoRefresh={false}
       />
 

@@ -65,7 +65,7 @@ export function NewAccountDialog() {
           <DialogTitle>Create a dashboard account</DialogTitle>
           <DialogDescription>
             Gives someone a sign-in to this admin tool, approved immediately - no waiting on a
-            second click. It is not a Power Interview account and grants nothing in the product.
+            second click. It is not a Power Interview AI account and grants nothing in the product.
           </DialogDescription>
         </DialogHeader>
 
