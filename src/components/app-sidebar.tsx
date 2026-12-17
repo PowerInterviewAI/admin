@@ -3,7 +3,9 @@
 import Image from "next/image";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import {
+  ChevronRight,
   LayoutDashboard,
   Users,
   CreditCard,
@@ -19,6 +21,7 @@ import {
 } from "lucide-react";
 
 import { usePendingNavigation } from "@/components/navigation-progress";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useSession } from "@/components/session-context";
 import {
   Sidebar,
@@ -28,6 +31,7 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -165,16 +169,58 @@ function NavItem({
   // "/" would otherwise prefix-match every route and stay lit on all of them.
   const isActive = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
 
+  if (item.children) return <NavSection item={item} pathname={pathname} isActive={isActive} />;
+
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton render={<Link href={item.href} />} isActive={isActive} tooltip={item.label}>
-        <NavIcon icon={item.icon} />
-        <span>{item.label}</span>
-      </SidebarMenuButton>
+      <NavButton item={item} isActive={isActive} />
       {badge !== undefined && <SidebarMenuBadge>{badge}</SidebarMenuBadge>}
-      {item.children && (
+    </SidebarMenuItem>
+  );
+}
+
+function NavButton({ item, isActive }: { item: NavEntry; isActive: boolean }) {
+  return (
+    <SidebarMenuButton render={<Link href={item.href} />} isActive={isActive} tooltip={item.label}>
+      <NavIcon icon={item.icon} />
+      <span>{item.label}</span>
+    </SidebarMenuButton>
+  );
+}
+
+/**
+ * The row stays a link to the section's first page and the chevron beside it folds the sub-pages,
+ * so collapsing never costs a click to get somewhere. Entering the section from elsewhere unfolds
+ * it: a sub-menu hiding the page you are on would leave nothing in the sidebar lit.
+ */
+function NavSection({
+  item,
+  pathname,
+  isActive,
+}: {
+  item: NavEntry;
+  pathname: string;
+  isActive: boolean;
+}) {
+  const [open, setOpen] = useState(isActive);
+  const [wasActive, setWasActive] = useState(isActive);
+  if (isActive !== wasActive) {
+    setWasActive(isActive);
+    if (isActive) setOpen(true);
+  }
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} render={<SidebarMenuItem />}>
+      <NavButton item={item} isActive={isActive} />
+      <CollapsibleTrigger
+        render={<SidebarMenuAction className="data-panel-open:rotate-90" />}
+        aria-label={`${open ? "Collapse" : "Expand"} ${item.label}`}
+      >
+        <ChevronRight />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
         <SidebarMenuSub>
-          {item.children.map((child) => {
+          {item.children?.map((child) => {
             const childActive = child.exact
               ? pathname === child.href
               : pathname === child.href || pathname.startsWith(`${child.href}/`);
@@ -188,7 +234,7 @@ function NavItem({
             );
           })}
         </SidebarMenuSub>
-      )}
-    </SidebarMenuItem>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
