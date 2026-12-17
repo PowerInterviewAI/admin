@@ -7,9 +7,12 @@ import {
   LayoutDashboard,
   Users,
   CreditCard,
+  History,
+  Inbox,
   Mail,
   Mic,
   Monitor,
+  PenLine,
   ScrollText,
   ShieldCheck,
   UserRound,
@@ -28,6 +31,9 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { canAccessPath } from "@/lib/rbac";
@@ -36,6 +42,8 @@ interface NavEntry {
   href: string;
   label: string;
   icon: React.ComponentType;
+  /** Pages of one section, listed under it. `exact` stops the section's own page staying lit on its siblings. */
+  children?: (NavEntry & { exact?: boolean })[];
 }
 
 const NAV_ITEMS: NavEntry[] = [
@@ -44,7 +52,16 @@ const NAV_ITEMS: NavEntry[] = [
   { href: "/interviews", label: "Interviews", icon: Mic },
   { href: "/payments", label: "Payments", icon: CreditCard },
   { href: "/sessions", label: "Sessions", icon: Monitor },
-  { href: "/emails", label: "Email", icon: Mail },
+  {
+    href: "/emails",
+    label: "Email",
+    icon: Mail,
+    children: [
+      { href: "/emails", label: "Compose", icon: PenLine, exact: true },
+      { href: "/emails/history", label: "Campaigns", icon: History },
+      { href: "/emails/log", label: "Sent emails", icon: Inbox },
+    ],
+  },
   { href: "/audit-logs", label: "Audit Logs", icon: ScrollText },
 ];
 
@@ -155,6 +172,23 @@ function NavItem({
         <span>{item.label}</span>
       </SidebarMenuButton>
       {badge !== undefined && <SidebarMenuBadge>{badge}</SidebarMenuBadge>}
+      {item.children && (
+        <SidebarMenuSub>
+          {item.children.map((child) => {
+            const childActive = child.exact
+              ? pathname === child.href
+              : pathname === child.href || pathname.startsWith(`${child.href}/`);
+            return (
+              <SidebarMenuSubItem key={child.href}>
+                <SidebarMenuSubButton render={<Link href={child.href} />} isActive={childActive}>
+                  <NavIcon icon={child.icon} />
+                  <span>{child.label}</span>
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
+            );
+          })}
+        </SidebarMenuSub>
+      )}
     </SidebarMenuItem>
   );
 }

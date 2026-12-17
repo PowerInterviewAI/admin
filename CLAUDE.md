@@ -333,9 +333,9 @@ The Retry button (`emails/retry-campaign-button.tsx`) is shared by the composer'
 
 `email_campaigns` is the one collection in this app that backend neither owns nor reads. Test sends stay out of it: recording every draft iteration would bury the real sends in the history table.
 
-### The email section: three tabs and a page per campaign
+### The email section: three sub-pages and a page per campaign
 
-`/emails` (Compose), `/emails/history` (Campaigns) and `/emails/log` (Sent emails) share `EmailSectionNav`, mounted by `emails/layout.tsx` inside the permission gate, so the three are one section with the same tabs in the same place rather than pages that link to each other from their headers. The URLs kept their old names so existing links and bookmarks still work; the labels are what an admin calls them.
+`/emails` (Compose), `/emails/history` (Campaigns) and `/emails/log` (Sent emails) are listed as a sub-menu under Email in the sidebar (`children` on the nav entry in `app-sidebar.tsx`), so the three are one section reachable from anywhere rather than pages that link to each other from their headers. The sub-menu hides when the sidebar collapses to icons; the Email icon then opens Compose. The URLs kept their old names so existing links and bookmarks still work; the labels are what an admin calls them.
 
 A campaign opens on its own page, `/emails/history/[id]`, not in a dialog. It is server-rendered with the whole delivery log, so the recipient search and the Sent / Failed / Not sent filters run in the browser over rows already there. While the run is live the page passes `autoRefresh` to `PageHeader`, which re-reads the delivery log every 10 seconds, and `useLiveCampaigns` moves the counters every 5; a campaign that is not sending (finished, paused or interrupted) does neither. The old dialog link `?campaign=<id>` is redirected there by the list page, so a link from before the change still lands on the campaign. A malformed id is a `notFound()` rather than the error boundary, since `toObjectId` throws.
 
