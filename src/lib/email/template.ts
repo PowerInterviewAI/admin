@@ -65,6 +65,19 @@ function escapeHtml(value: string): string {
 }
 
 /**
+ * The address inside a Reply-To value. The footer prints it and links it, and a Reply-To may carry
+ * a display name (`Support <support@example.com>`), which is neither readable there nor a valid
+ * `mailto:` target. The address is the last bracketed part, since a quoted name can hold brackets
+ * of its own, and anything that is not an address falls back to the support inbox: an empty link
+ * in every footer is worse than the default one.
+ */
+export function bareEmailAddress(value: string): string {
+  const bracketed = [...value.matchAll(/<([^<>]*)>/g)].at(-1);
+  const address = (bracketed ? bracketed[1] : value).trim();
+  return /^[^\s@<>]+@[^\s@<>]+$/.test(address) ? address : SUPPORT_EMAIL;
+}
+
+/**
  * Builds the complete email document.
  *
  * Layout is table-based with inline styles because Outlook and several webmail clients drop
@@ -86,6 +99,7 @@ export function renderEmailHtml({
   const safeSubject = escapeHtml(subject || "Account notification");
   const safeTitle = escapeHtml(subject || appName);
   const safeAppName = escapeHtml(appName);
+  const safeSupportEmail = escapeHtml(bareEmailAddress(supportEmail));
   const safeName = escapeHtml(name || "there");
   // The only rewrite this function performs, and it happens here rather than at a call site so the
   // preview and the send cannot end up with different strings. A pasted document is the one body
@@ -152,26 +166,20 @@ export function renderEmailHtml({
                         <td style="padding: 16px 24px 20px 24px; border-top: 1px solid #d0d7de; background-color: #f6f8fa; border-radius: 0 0 6px 6px;">
 
                             <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.5; color: #59636e;">
-                                You are receiving this message because it relates to activity on your
-                                ${safeAppName} account. Need help? Reach out to us and our team will get back to
-                                you.
+                                Need help? Contact us at
+                                <a href="mailto:${safeSupportEmail}"
+                                    style="color: #0969da; text-decoration: none;">${safeSupportEmail}</a>
+                                or visit
+                                <a href="${SITE_URL}"
+                                    style="color: #0969da; text-decoration: none;">${escapeHtml(SITE_URL.replace(/^https?:\/\//, ""))}</a>.
                             </p>
 
                             <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.5; color: #59636e;">
-                                <a href="${SITE_URL}"
-                                    style="color: #0969da; text-decoration: none;">Website</a> &middot;
-                                <a href="mailto:${escapeHtml(supportEmail)}"
-                                    style="color: #0969da; text-decoration: none;">Support</a> &middot;
-                                <a href="https://github.com/PowerInterviewAI/client-app"
-                                    style="color: #0969da; text-decoration: none;">GitHub</a> &middot;
-                                <a href="https://t.me/power_interview_ai"
-                                    style="color: #0969da; text-decoration: none;">Telegram</a> &middot;
-                                <a href="https://discord.gg/TJJp5azK7Z"
-                                    style="color: #0969da; text-decoration: none;">Discord</a>
+                                You are receiving this email because it relates to activity on your
+                                ${safeAppName} account.
                             </p>
 
                             <p style="margin: 0; font-size: 12px; line-height: 1.5; color: #59636e;">
-                                VectorLeap Pulse Innovation LTD<br>
                                 &copy; ${year} VectorLeap Pulse Innovation LTD. All rights reserved.
                             </p>
 
